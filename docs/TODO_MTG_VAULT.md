@@ -25,3 +25,35 @@ Comparação inicial:20cartas na0.1.12, mesmas20na0.1.14diagnóstico, mesmas con
 ## Evidência recuperada após reconexãoUSB
 
 403linhas de logs012 foram recuperadas, com38tentativas(IDs2–39, sessão1) e20gravações de rascunho. OCRtotal:mediana8274,5ms; fotografia586,5ms; resoluçãoScryfall403ms(36observadas), persistência12ms(20observadas). Rodapéextra foi usado32de38vezes, com mediana6821ms para a etapa combinada. A próxima otimização deve investigar preparo+OCRextra do rodapé, preservando set/número/variante, antes de atribuir ganho à rede. Inglês permaneceTODOpara próximaedição; logs também mostram consultasde/pt/it. Início/meio/fim OCRmedianas8326/8278/8238,5ms: não mostram crescimento progressivo claro nesse trecho; não cobrem100+.
+
+## Nova regra solicitada: edição não identificada e impressão única
+
+Solicitação de 14/10/2026: o usuário observou que, quando a edição não foi identificada, o preview exibiu uma variante qualquer. Também relatou cartas com apenas uma impressão existente que continuaram sem edição. Registrar a explicação como observação do usuário; ainda não correlacionada individualmente com OCR/IDs do teste.
+
+Comportamento para a próxima alteração:
+
+- Nome/carta identificados, edição ainda desconhecida e **uma única impressão existente e confirmada**: assumir essa impressão padrão e usá-la no preview e na leitura, sem exigir escolha entre alternativas inexistentes.
+- Havendo várias impressões/variantes possíveis: manter a edição pendente, com indicação clara de “Edição não identificada”. O preview deve distinguir a carta reconhecida de uma edição confirmada; usar a foto capturada ou sugestões explicitamente rotuladas, sem apresentar uma variante arbitrária como resultado.
+- “Única impressão” precisa ser comprovada por catálogo/consulta completos de impressões físicas em inglês, incluindo variantes/reimpressões pertinentes. Um só resultado na base local, em uma página parcial, em cache incompleto/vencido ou em uma busca aproximada não comprova unicidade.
+- Confirmar a identidade da carta antes desse atalho: a troca Attercop→Harried Artisan não deve ser legitimada só porque o candidato errado teria uma impressão única.
+- Criar uma regra explícita para o caso único na próxima implementação, conciliando-a com os estados de inferência/revisão. Manter bloqueio de confirmação nos casos ambíguos; acabamento (foil/etched) continua uma questão separada.
+- Validar os casos de impressão única comprovada, base parcial com um candidato, várias artes da mesma carta, nome aproximado incorreto e preview de edição pendente. Não escolher a versão padrão por preço ou popularidade quando existem alternativas.
+
+Estado: incluído no TODO; código e APKs atuais não alterados nesta interação. A regra de inglês da seção anterior permanece solicitada para a próxima edição.
+
+## Nova prioridade: identificar cada carta pendente e o motivo
+
+Solicitação de 14/10/2026: no lote da0.1.12, o usuário não consegue salvar; o app informa2cartas pendentes, mas ele não consegue identificar quais são nem a pendência. Registrar como relato do usuário, sem inventar os motivos dessas duas cartas.
+
+Comportamento para a próxima alteração:
+
+- O aviso de bloqueio ao salvar deve oferecer acesso direto a “Ver pendências”, mostrando exatamente as leituras que impedem o salvamento.
+- Mostrar número/posição da leitura na sessão, nome quando identificado e foto/miniatura; se não houver nome, usar “Carta não identificada” com a referência da leitura e a foto disponível.
+- Exibir o motivo específico de cada pendência, incluindo todos os motivos aplicáveis: carta sem identificação, impressão/edição não escolhida, impressão apenas inferida que exige confirmação, verificação de reimpressão ainda pendente ou acabamento incompatível. Derivar os motivos dos estados reais que bloqueiam salvar, mantendo lista/contador/bloqueio consistentes.
+- Oferecer ação correspondente ao lado do motivo: identificar carta, escolher/confirmar impressão, verificar reimpressões ou ajustar acabamento. Não usar apenas rótulo genérico “Pendente”.
+- Na revisão, permitir filtrar “Somente pendentes” e navegar diretamente da mensagem de bloqueio para a leitura que precisa de ação. Atualizar lista, motivo e contador após correção persistida; se a gravação falhar, manter a pendência visível.
+- Contar cartas pendentes distintas; uma carta com dois motivos não deve contar como duas cartas. Exibir ambos os motivos na mesma leitura.
+- Não liberar o salvamento de impressões ambíguas só para remover o bloqueio. Conciliar com a regra de impressão única comprovada e com a confirmação exigida para as demais inferências.
+- Validar pendências múltiplas no mesmo item, itens sem nome, impressão única/ambígua, falha ao gravar correção e sessão reaberta. O aviso “2 pendentes” deve levar a2leituras identificáveis, cada uma com motivo e ação.
+
+Estado: incluído no TODO para a próxima alteração; nenhuma alteração de código/APK nem remoção de leituras nesta interação. O lote atual continua sem salvamento confirmado.
