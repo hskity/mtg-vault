@@ -1,0 +1,236 @@
+import 'dart:io';
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image/image.dart' as img;
+
+import 'frame_quality.dart';
+import 'evidence.dart';
+import 'ocr_preprocessing.dart';
+import 'scan_telemetry.dart';
+
+class OcrLine {
+  const OcrLine(this.text, this.top, this.left);
+  final String text;
+  final double top;
+  final double left;
+}
+
+class OcrReading {
+  const OcrReading(
+    this.text,
+    this.lines, {
+    this.photo,
+    this.thumbnail,
+    this.quality,
+  });
+  final String text;
+  final List<OcrLine> lines;
+  final Uint8List? photo, thumbnail;
+  final FrameSample? quality;
+}
+
+/// Transforma o guia da prévia com BoxFit.cover na área equivalente da foto.
+img.Image _cropImage(Map<String, Object> input) {
+  final bytes = input['bytes'] as Uint8List;
+  if (bytes.length < 16) throw const FormatException('Foto inválida.');
+  img.Image? photo;
+  try {
+    photo = img.decodeImage(bytes);
+  } on RangeError {
+    throw const FormatException('Foto inválida.');
+  }
+  if (photo == null) throw const FormatException('Foto inválida.');
+  photo = img.bakeOrientation(photo);
+  if (photo.width > photo.height) photo = img.copyRotate(photo, angle: 90);
+  final vw = input['viewportWidth'] as double;
+  final vh = input['viewportHeight'] as double;
+  final scale = math.max(vw / photo.width, vh / photo.height);
+  final dx = (photo.width * scale - vw) / 2;
+  final dy = (photo.height * scale - vh) / 2;
+  final x = (((input['left'] as double) + dx) / scale)
+      .round()
+      .clamp(0, photo.width - 1)
+      .toInt();
+  final y = (((input['top'] as double) + dy) / scale)
+      .round()
+      .clamp(0, photo.height - 1)
+      .toInt();
+  final w = ((input['width'] as double) / scale)
+      .round()
+      .clamp(1, photo.width - x)
+      .toInt();
+  final h = ((input['height'] as double) / scale)
+      .round()
+      .clamp(1, photo.height - y)
+      .toInt();
+  var cropped = img.copyCrop(photo, x: x, y: y, width: w, height: h);
+  final maxWidth = input['maxOcrWidth'] as int?;
+  if (maxWidth != null && maxWidth > 0 && cropped.width > maxWidth) {
+    cropped = img.copyResize(
+      cropped,
+      width: maxWidth,
+      interpolation: img.Interpolation.average,
+    );
+  }
+  return cropped;
+}
+
+Uint8List cropForOcr(Map<String, Object> input) =>
+    Uint8List.fromList(img.encodeJpg(_cropImage(input), quality: 95));
+
+/// One decode for OCR crop, quality and persisted thumbnail, outside the UI isolate.
+Map<String, Object> prepareOcrInput(Map<String, Object> input) {
+  final cropped = _cropImage(input);
+  final small = img.copyResize(
+    cropped,
+    width: 96,
+    height: 136,
+    interpolation: img.Interpolation.average,
+  );
+  final luma = Uint8List(96 * 136);
+  for (var y = 0; y < 136; y++) {
+    for (var x = 0; x < 96; x++) {
+      luma[y * 96 + x] = small.getPixel(x, y).luminance.round().clamp(0, 255);
+    }
+  }
+  return {
+    'bytes': Uint8List.fromList(img.encodeJpg(cropped, quality: 95)),
+    'width': cropped.width,
+    'height': cropped.height,
+    'luma': luma,
+    'thumbnail': Uint8List.fromList(
+      img.encodeJpg(img.copyResize(cropped, width: 252), quality: 65),
+    ),
+  };
+}
+
+class OcrService {
+  TextRecognizer? _recognizer;
+  Completer<void>? _active;
+  bool _closed = false;
+
+  Future<OcrReading> read(Map<String, Object> photoInput) async {
+    if (_closed) throw StateError('OCR encerrado.');
+    if (_active != null) throw StateError('OCR anterior ainda em andamento.');
+    final active = Completer<void>();
+    _active = active;
+    try {
+      return await _read(photoInput);
+    } finally {
+      _active = null;
+      active.complete();
+    }
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    await _active?.future;
+    await _recognizer?.close();
+    _recognizer = null;
+  }
+
+  Future<OcrReading> _read(Map<String, Object> photoInput) async {
+    final trace = photoInput['trace'] as ScanAttemptTrace?;
+    trace?.mark('prepare_start');
+    final timing = Stopwatch()..start();
+    // Keep diagnostics callbacks on the UI isolate; only image inputs cross.
+    final workerInput = trace == null
+        ? photoInput
+        : (Map<String, Object>.of(photoInput)..remove('trace'));
+    final details = await compute(prepareOcrInput, workerInput);
+    trace?.mark('prepare_done', {
+      'width': details['width'],
+      'height': details['height'],
+    });
+    final crop = details['bytes'] as Uint8List;
+    final cropMs = timing.elapsedMilliseconds;
+    final folder = await Directory.systemTemp.createTemp('mtg_ocr_');
+    final recognizer = _recognizer ??= TextRecognizer(
+      script: TextRecognitionScript.latin,
+    );
+    var footerUsed = false;
+    try {
+      final file = File('${folder.path}/card.jpg');
+      trace?.mark('ocr_file_write_start');
+      await file.writeAsBytes(crop);
+      trace?.mark('ocr_file_write_done');
+      trace?.mark('native_ocr_start');
+      final result = await recognizer.processImage(
+        InputImage.fromFilePath(file.path),
+      );
+      trace?.mark('native_ocr_done');
+      final firstMs = timing.elapsedMilliseconds;
+      final lines =
+          result.blocks
+              .expand((block) => block.lines)
+              .map(
+                (line) => OcrLine(
+                  line.text,
+                  line.boundingBox.top / (details['height'] as int),
+                  line.boundingBox.left / (details['width'] as int),
+                ),
+              )
+              .toList()
+            ..sort((a, b) => a.top.compareTo(b.top));
+      var text = result.text;
+      final evidence = CardEvidence.fromReading(OcrReading(text, lines));
+      if (photoInput['enhanceFooter'] != false &&
+          (photoInput['deadlineUtcMs'] == null ||
+              DateTime.now().millisecondsSinceEpoch <
+                  (photoInput['deadlineUtcMs'] as int)) &&
+          (evidence.number == null ||
+              evidence.setCode == null ||
+              evidence.numberCorrected ||
+              evidence.conflicting)) {
+        footerUsed = true;
+        trace?.mark('footer_retry_start');
+        // At most one extra native OCR call, only when metadata is incomplete.
+        try {
+          final footer = await compute(enhanceOcrFooter, crop);
+          final footerFile = File('${folder.path}/footer.jpg');
+          await footerFile.writeAsBytes(footer['bytes'] as Uint8List);
+          final retry = await recognizer.processImage(
+            InputImage.fromFilePath(footerFile.path),
+          );
+          final top = footer['top'] as double;
+          final fraction = footer['fraction'] as double;
+          lines.addAll(
+            retry.blocks
+                .expand((b) => b.lines)
+                .map(
+                  (line) => OcrLine(
+                    line.text,
+                    top +
+                        line.boundingBox.top /
+                            (footer['height'] as int) *
+                            fraction,
+                    line.boundingBox.left / (footer['width'] as int),
+                  ),
+                ),
+          );
+          lines.sort((a, b) => a.top.compareTo(b.top));
+          text = '$text\n${retry.text}';
+          trace?.mark('footer_retry_done');
+        } catch (_) {
+          trace?.mark('footer_retry_failed');
+          // Optional enhancement must not discard the successful first pass.
+        }
+      }
+      debugPrint(
+        'MTG_OCR crop=${cropMs}ms first=${firstMs - cropMs}ms footer=${timing.elapsedMilliseconds - firstMs}ms footerUsed=$footerUsed',
+      );
+      return OcrReading(
+        text,
+        lines,
+        photo: crop,
+        thumbnail: details['thumbnail'] as Uint8List,
+        quality: FrameSample(details['luma'] as Uint8List, 96, 136),
+      );
+    } finally {
+      await folder.delete(recursive: true);
+    }
+  }
+}

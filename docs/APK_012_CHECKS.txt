@@ -1,0 +1,9 @@
+0.1.12+13, versionCode 2013, br.com.henrique.mtg_vault, ARM64 exclusivo, min24/target36.
+113 testes aprovados, 4 testes/benchmarks isolados aprovados; análise sem issues.
+APK: 33167315 bytes; SHA256 b122f94ca48f8f99f323ba3caafe3466436484b353aa48b970c041157fd5a478.
+Assinatura v2 válida, certificado SHA256 298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397; chave idêntica à base 0.1.11.
+Schema SQLite v5, pubspec.lock e applicationId preservados.
+Plugins câmera/SQLite/OCR e registradores ML Kit presentes no DEX da compilação atual.
+Canal Android screen_awake e setEnabled presentes no DEX.
+Preparação de imagens Linux: mediana 1410.2→769.9ms, redução 45.4%; p95 1661.7→884.0ms. 8 pares, mesma foto/guia, sem câmera/OCR/rede.
+Nenhum teste físico de cadência/precisão/tela/temperatura no S22; aparelhos listados em devices_012.log.

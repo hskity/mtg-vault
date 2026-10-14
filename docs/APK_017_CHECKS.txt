@@ -1,0 +1,8 @@
+SQLite, câmera e OCR registrados para Android.
+APK contém as classes nativas de SQLite, câmera, OCR e o registrador Flutter.
+Construtores públicos dos registradores ML Kit preservados no DEX.
+
+Assinatura válida, mesma chave preservada.
+package: name='br.com.henrique.mtg_vault' versionCode='2008' versionName='0.1.7' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+SHA256 APK: 66768896bfc7db5b12532f9d236d8522f3b4a453230703ae80f5f0e24c63a5bb
+Tamanho: 33210371 bytes

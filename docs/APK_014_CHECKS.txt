@@ -1,0 +1,14 @@
+0.1.14+15, versionCode2015, br.com.henrique.mtg_vault, ARM64 exclusivo, min24/target36.
+126 testes Dart da suíte com diagnósticos habilitados e1 teste adicional SQLite (127 distintos);6 testes Python aprovados.
+13 testes focados de diagnóstico e6 de API/benchmark aprovados (já incluídos nos127); análise sem issues.
+APK normal: 453efb604422a6a6492dce1a2ac21d895c512d2edb2f00df317a0a14674b8470.
+APK diagnóstico: bfe52f92ed839082206f99c3ddc00b093e720061ba41b56c872c0edcafdb542b.
+Ambos assinados v2; certificadoSHA256 298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397; chave idêntica à base013.
+Plugins câmera/SQLite/OCR e registradores ML Kit presentes; canal de tela acordada preservado.
+Resolvedor, proteção inferred/needsPrintCheck/ready, schema v5, lock, perfis, gates, cache de imagens e ponteAndroid preservados byte a byte.
+Cache válido fora da fila HTTP; mesmas leituras compartilham consulta; intervalo150ms;429/RetryAfter/cancelamento/timeout/stale preservados.
+Medição controlada com HTTPmock:100misses500ms=49,560s e150ms=14,923s; não representa velocidade/precisão do S22.
+Coletor/exportador exercitados com30tentativas simuladas:22guardadas,5canceladas,1duplicada rejeitada,2erros, nenhum dado de precisão inventado.
+APK normal sem novos eventos; diagnóstico comMTG_DIAGNOSTICS=true, mesma versão/assinatura para atualização preservando coleção.
+Flutter3.44.9/Dart3.12.2/JDK17/AndroidSDK36 confirmados; Androidtoolchain aprovado. Doctor global tem pendências deChrome/Linuxdesktop fora do alvoAndroid.
+Sem S22 conectado e sem validação física nesta execução. Etapas1–2 concluídas;3 depende do aparelho/lote;4–6 condicionais aos dados físicos.

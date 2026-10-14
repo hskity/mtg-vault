@@ -1,0 +1,1841 @@
+import '../../data/official_images.dart';
+import '../../data/edition_library.dart';
+import '../../data/api_cache.dart';
+import '../../recognition/screen_awake.dart';
+import '../../recognition/scan_profile.dart';
+import '../../recognition/visual_experiment.dart';
+import 'edition_library_screen.dart';
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
+
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../data/collection_store.dart';
+import '../../data/scryfall_client.dart';
+import '../../recognition/ocr_service.dart';
+import '../../recognition/print_resolver.dart';
+import '../../recognition/quick_scan_gate.dart';
+import '../../recognition/scan_feedback.dart';
+import '../../recognition/scan_telemetry.dart';
+import '../../recognition/evidence.dart';
+import '../../domain/scan_draft.dart';
+import '../../domain/card_print.dart';
+import 'session_review_screen.dart';
+import '../../recognition/frame_quality.dart';
+import '../../domain/collection_card.dart';
+import '../cards/search_screen.dart';
+import '../cards/recognition_screen.dart';
+import '../cards/confirmation_screen.dart';
+import '../shared/card_widgets.dart';
+
+Uint8List? sessionThumbnail(Uint8List bytes) {
+  if (bytes.length < 16) return null;
+  img.Image? photo;
+  try {
+    photo = img.decodeImage(bytes);
+  } on RangeError {
+    return null;
+  }
+  return photo == null
+      ? null
+      : Uint8List.fromList(
+          img.encodeJpg(img.copyResize(photo, width: 252), quality: 65),
+        );
+}
+
+class ScannerScreen extends StatefulWidget {
+  const ScannerScreen({
+    super.key,
+    required this.store,
+    required this.api,
+    this.quick = false,
+    this.ocr,
+  });
+  final CollectionStore store;
+  final ScryfallClient api;
+  final bool quick;
+  final OcrService? ocr;
+  @override
+  State<ScannerScreen> createState() => _ScannerScreenState();
+}
+
+class _ScannerScreenState extends State<ScannerScreen>
+    with WidgetsBindingObserver {
+  CameraController? _camera;
+  late final _ocr = widget.ocr ?? OcrService();
+  bool _busy = false, _torch = false, _routePaused = false, _foreground = true;
+  bool _userPaused = false, _focusRequested = false;
+  bool _automatic = false;
+  List<ScanDraft> _drafts = [];
+  late final _library = EditionLibrary(widget.store);
+  ScanProfile _profile = ScanProfile.balanced;
+  Uint8List? _pendingPhoto;
+  bool _visualExperiment = false;
+  late final _visual = VisualExperiment(widget.store);
+  int _sessionPhotoBytes = 0, _sessionCandidates = 0, _unresolvedCount = 0;
+  void _measureSession() {
+    _sessionPhotoBytes = _drafts.fold(0, (n, d) => n + (d.photo?.length ?? 0));
+    _unresolvedCount = _drafts.where((d) => d.unresolved).length;
+    _sessionCandidates = _drafts.fold(0, (n, d) => n + d.candidates.length);
+  }
+
+  bool? _awakeRequested;
+  void _syncAwake() {
+    final enabled = mounted && _foreground && !_userPaused && !_routePaused;
+    if (_awakeRequested == enabled) return;
+    _awakeRequested = enabled;
+    unawaited(ScreenAwake.setEnabled(enabled));
+  }
+
+  void _setRoutePaused(bool value) {
+    _routePaused = value;
+    _syncAwake();
+  }
+
+  bool _sessionReady = false;
+  bool _feedbackPending = false;
+  bool _nextPrompt = false, _recovering = false;
+  int _streamRecoveries = 0;
+  Duration _retryAfter = Duration.zero;
+  FrameSample? _latestSample;
+  final _quality = FrameQualityGate();
+  final _clock = Stopwatch()..start();
+  late final _traceSession = 'scanner-${DateTime.now().microsecondsSinceEpoch}';
+  ScanAttemptTrace? _traceFeedback, _traceStreamSample, _traceNextCapture;
+  Duration? _traceGuideEstimate;
+  String? _traceEntryKind;
+  bool _traceHadCard = false;
+
+  void _traceEvent(String event, [Map<String, Object?> data = const {}]) {
+    if (ScanTelemetry.enabled)
+      ScanTelemetry.emit(event, {
+        'session': _traceSession,
+        'cycle': _sessionId,
+        't_us': _clock.elapsedMicroseconds,
+        ...data,
+      });
+  }
+
+  void _clearTraceWaiting(String reason) {
+    _traceEvent('waiting_cleared', {'reason': reason});
+    _traceFeedback = _traceStreamSample = _traceNextCapture = null;
+    _traceGuideEstimate = null;
+    _traceEntryKind = null;
+    _traceHadCard = false;
+  }
+
+  Duration _lastSample = Duration.zero;
+  Duration? _guideEntry;
+  bool _hadCard = false;
+  bool _monitoring = false;
+  String? _qualityError;
+  final _gate = QuickScanGate();
+  String _status = 'Posicione uma carta inteira dentro do guia.';
+  int _generation = 0;
+  int _sessionId = 0, _attemptId = 0;
+  int _failedAttempts = 0;
+  Future<void>? _captureInFlight;
+  Timer? _timer;
+  String? _error;
+  Size? _viewport;
+  Rect? _guide;
+
+  @override
+  void initState() {
+    super.initState();
+    _automatic = widget.quick;
+    _traceEvent('scanner_session_start', {'quick': widget.quick});
+    WidgetsBinding.instance.addObserver(this);
+    _syncAwake();
+    _initialize();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      try {
+        final stored = await widget.store.readCache(
+          'mtg-local:scanner:profile',
+        );
+        if (stored != null)
+          _profile = ScanProfile.values.firstWhere(
+            (p) => p.name == stored.body,
+            orElse: () => ScanProfile.balanced,
+          );
+        await _library.load();
+        await _visual.load(_library);
+      } catch (_) {
+        /* Optional local metadata. */
+      }
+      if (widget.quick) {
+        final drafts = await widget.store.loadScanDrafts();
+        if (!mounted) return;
+        _drafts = drafts;
+        _measureSession();
+        if (drafts.isNotEmpty) _gate.restore(drafts.last.identity);
+        _status = drafts.isEmpty
+            ? 'Aguarde o beep e troque a carta.'
+            : 'Sessão recuperada. Continue ou toque em Revisar sessão.';
+      }
+      _sessionReady = true;
+      await _openCamera();
+    } catch (_) {
+      if (mounted)
+        setState(
+          () =>
+              _error = 'Não foi possível recuperar a sessão. Tente novamente.',
+        );
+    }
+  }
+
+  Future<void> _stage(
+    Recognition recognition, {
+    OcrReading? reading,
+    bool manual = false,
+    bool Function()? stillCurrent,
+    ScanAttemptTrace? trace,
+  }) async {
+    final candidates = recognition.candidates.map((c) => c.card).toList();
+    if (candidates.isEmpty) return;
+    final selected = recognition.suggestedPrint;
+    final identity = [selected ?? candidates.first]
+        .expand(
+          (c) => [
+            'print:${c.id}',
+            if (c.oracleId.isNotEmpty) c.oracleId,
+            'name:${canonicalName(c.name)}',
+            'name:${canonicalName(c.displayName)}',
+          ],
+        )
+        .toSet()
+        .toList();
+    if (!manual && !_gate.canAccept(identity)) {
+      trace?.outcome = 'duplicate_rejected';
+      trace?.mark('duplicate_rejected');
+      _pendingPhoto = null;
+      if (mounted) _pendingPhoto = null;
+      setState(
+        () => _status =
+            'Já lida. Troque a carta; para cópia igual, deixe o guia vazio por um instante.',
+      );
+      return;
+    }
+    final stageTiming = Stopwatch()..start();
+    final date = DateTime.now();
+    final thumb = reading?.photo == null
+        ? null
+        : reading!.thumbnail ??
+              _pendingPhoto ??
+              await compute(sessionThumbnail, reading.photo!);
+    if (!mounted || (stillCurrent != null && !stillCurrent())) return;
+    final thumbnailMs = stageTiming.elapsedMilliseconds;
+    final draft = ScanDraft(
+      id: '${date.microsecondsSinceEpoch}',
+      candidates: candidates,
+      date: date,
+      identity: identity,
+      selected: selected,
+      language: reading == null
+          ? candidates.first.language
+          : CardEvidence.fromReading(reading).language ?? 'und',
+      photo: thumb,
+      needsPrintCheck: !manual && recognition.deferredPrintCheck,
+      inferred:
+          !manual &&
+          (!recognition.exactEvidence ||
+              recognition.candidates.length > 1 ||
+              recognition.stale),
+    );
+    if (stillCurrent != null && !stillCurrent()) return;
+    final writeTiming = Stopwatch()..start();
+    trace?.mark('persist_start', {'candidate_count': candidates.length});
+    await widget.store.saveScanDraft(draft);
+    trace?.draftId = draft.id;
+    trace?.mark('persist_finish', {'photo_bytes': thumb?.length ?? 0});
+    debugPrint(
+      'MTG_SCAN session=$_sessionId attempt=$_attemptId thumbnail=${thumbnailMs}ms persist=${writeTiming.elapsedMilliseconds}ms photo_bytes=${thumb?.length ?? 0} candidates=${candidates.length} ${OfficialImages.cache.diagnostics}',
+    );
+    if (stillCurrent != null && !stillCurrent()) {
+      await widget.store.removeScanDraft(draft.id);
+      trace?.outcome = 'discarded_after_write';
+      trace?.mark('discarded_after_write');
+      return;
+    }
+    OfficialImages.prefetch([draft.selected?.thumbnailUri]);
+    _gate.accept(identity, _latestSample);
+    if (trace != null) {
+      trace.kept = true;
+      trace.outcome = 'draft_kept';
+      trace.mark('draft_kept', {
+        'print_id': draft.selected?.id,
+        'inferred': draft.inferred,
+        'needs_print_check': draft.needsPrintCheck,
+        'engine_ready': draft.ready,
+      });
+      if (draft.ready)
+        trace.mark('print_engine_ready', {'print_id': draft.selected?.id});
+      _traceGuideEstimate = null;
+      _traceEntryKind = null;
+    }
+    if (trace == null)
+      _traceEvent('manual_kept', {
+        'draft_id': draft.id,
+        'print_id': draft.selected?.id,
+        'engine_ready': draft.ready,
+      });
+    if (!mounted) return;
+    setState(() {
+      _drafts.add(draft);
+      if (draft.unresolved) _unresolvedCount++;
+      _sessionPhotoBytes += draft.photo?.length ?? 0;
+      _sessionCandidates += draft.candidates.length;
+      _status = !draft.ready
+          ? 'Leitura guardada; impressão pendente de revisão.'
+          : '${selected!.displayName} lida. Próxima carta!';
+    });
+    _pendingPhoto = null;
+    _feedbackPending = true; // Emitido depois de retomar a câmera.
+    _traceFeedback = trace;
+  }
+
+  Future<void> _saveUnresolved() async {
+    if (_busy || _userPaused || _pendingPhoto == null) return;
+    final session = _sessionId, attempt = _attemptId;
+    bool valid() =>
+        mounted &&
+        _foreground &&
+        !_userPaused &&
+        session == _sessionId &&
+        attempt == _attemptId;
+    final draft = ScanDraft(
+      id: '${DateTime.now().microsecondsSinceEpoch}',
+      candidates: [],
+      date: DateTime.now(),
+      identity: [],
+      photo: _pendingPhoto,
+      inferred: true,
+    );
+    setState(() => _busy = true);
+    try {
+      await widget.store.saveScanDraft(draft);
+      if (!valid()) {
+        await widget.store.removeScanDraft(draft.id);
+        return;
+      }
+      _traceEvent('unresolved_kept', {
+        'draft_id': draft.id,
+        'engine_ready': false,
+      });
+      if (mounted)
+        setState(() {
+          _drafts.add(draft);
+          _unresolvedCount++;
+          _sessionPhotoBytes += draft.photo?.length ?? 0;
+          _pendingPhoto = null;
+          _gate.skip(_latestSample);
+          _status = 'Foto guardada para revisão; ainda não identificada.';
+        });
+    } catch (_) {
+      if (mounted) showError(context, 'Não foi possível guardar a foto.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _sameCopy() async {
+    if (_busy || _userPaused || _drafts.isEmpty || !_drafts.last.finishValid)
+      return;
+    final session = _sessionId, attempt = _attemptId;
+    bool valid() =>
+        mounted &&
+        _foreground &&
+        !_userPaused &&
+        session == _sessionId &&
+        attempt == _attemptId;
+    final clone = _drafts.last.duplicate(
+      '${DateTime.now().microsecondsSinceEpoch}',
+    );
+    setState(() => _busy = true);
+    try {
+      await widget.store.saveScanDraft(clone);
+      if (!valid()) {
+        await widget.store.removeScanDraft(clone.id);
+        return;
+      }
+      setState(() {
+        _drafts.add(clone);
+        _sessionPhotoBytes += clone.photo?.length ?? 0;
+        _sessionCandidates += clone.candidates.length;
+        _feedbackPending = true;
+      });
+      _traceFeedback = null;
+      _traceEvent('copy_kept', {
+        'draft_id': clone.id,
+        'source_draft_id': _drafts[_drafts.length - 2].id,
+        'print_id': clone.selected?.id,
+        'engine_ready': clone.ready,
+        'inferred': clone.inferred,
+        'needs_print_check': clone.needsPrintCheck,
+      });
+      await _notifyReady();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Uma cópia igual guardada.'),
+          action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () async {
+              try {
+                await widget.store.removeScanDraft(clone.id);
+                _traceEvent('copy_undone', {'draft_id': clone.id});
+                if (mounted)
+                  setState(() {
+                    _drafts.removeWhere((d) => d.id == clone.id);
+                    _measureSession();
+                  });
+              } catch (_) {
+                if (mounted) showError(context, 'Não foi possível desfazer.');
+              }
+            },
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) showError(context, 'Não foi possível guardar a cópia.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _notifyReady() async {
+    if (_feedbackPending &&
+        mounted &&
+        _foreground &&
+        _monitoring &&
+        !_userPaused) {
+      _feedbackPending = false;
+      final trace = _traceFeedback;
+      _traceFeedback = null;
+      setState(() => _nextPrompt = true);
+      trace?.mark('feedback_requested');
+      if (trace == null)
+        _traceEvent('feedback_requested', {
+          'draft_id': _drafts.isEmpty ? null : _drafts.last.id,
+        });
+      await ScanFeedback.accepted();
+      trace?.mark('feedback_command_done');
+      if (_guideEntry != null)
+        debugPrint(
+          'MTG_SCAN guide_estimate_to_feedback=${(_clock.elapsed - _guideEntry!).inMilliseconds}ms',
+        );
+      _guideEntry = null;
+    }
+  }
+
+  Future<void> _resetSession() async {
+    if (_recovering || _routePaused || _drafts.isEmpty) return;
+    _setRoutePaused(true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Resetar sessão?'),
+          content: Text(
+            'Descartar as ${_drafts.length} leituras desta sessão? As cartas já salvas nas coleções serão mantidas.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Resetar sessão'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      ++_sessionId;
+      ++_attemptId;
+      _clearTraceWaiting('session_reset');
+      _pendingPhoto = null;
+      _feedbackPending = false;
+      setState(() => _busy = true);
+      await _captureInFlight;
+      await widget.store.resetScanSession();
+      if (!mounted) return;
+      _gate.restore(const []);
+      _failedAttempts = 0;
+      _latestSample = null;
+      _quality.reset();
+      _retryAfter = Duration.zero;
+      _feedbackPending = false;
+      setState(() {
+        _drafts.clear();
+        _pendingPhoto = null;
+        _measureSession();
+        _nextPrompt = false;
+        _status = 'Sessão resetada. Posicione a primeira carta.';
+      });
+    } catch (_) {
+      if (mounted)
+        showError(
+          context,
+          'Não foi possível resetar a sessão. Suas leituras foram mantidas.',
+        );
+    } finally {
+      _setRoutePaused(false);
+      if (mounted) {
+        setState(() => _busy = false);
+        if (_foreground) await _startMonitoring();
+      }
+    }
+  }
+
+  bool _current(int generation, int session, int attempt) =>
+      mounted &&
+      _foreground &&
+      !_userPaused &&
+      generation == _generation &&
+      session == _sessionId &&
+      attempt == _attemptId;
+
+  void _pauseOrResume() {
+    _traceEvent(_userPaused ? 'user_resume' : 'user_pause');
+    _clearTraceWaiting('user_pause_or_resume');
+    if (_userPaused) {
+      setState(() {
+        _userPaused = false;
+        _status = 'Retomado. Posicione a próxima carta.';
+      });
+    } else {
+      ++_attemptId;
+      _pendingPhoto = null;
+      _feedbackPending = false;
+      setState(() {
+        _userPaused = true;
+        _nextPrompt = false;
+        _status = 'Pausado. Nenhuma leitura será guardada.';
+      });
+    }
+    _syncAwake();
+  }
+
+  void _skipAttempt() {
+    _traceEvent('user_skip');
+    _clearTraceWaiting('user_skip');
+    ++_attemptId;
+    _pendingPhoto = null;
+    _feedbackPending = false;
+    _gate.skip(_latestSample);
+    setState(() {
+      _nextPrompt = false;
+      _status = 'Tentativa pulada. Retire ou troque a carta.';
+    });
+  }
+
+  void _unresolved(String message) {
+    _failedAttempts++;
+    _retryAfter = _clock.elapsed + const Duration(seconds: 2);
+    if (widget.quick && _failedAttempts >= 3) {
+      _gate.skip(_latestSample);
+      _status =
+          '$message Troque a carta ou toque em Capturar para tentar de novo.';
+    } else {
+      _status = message;
+    }
+  }
+
+  Future<void> _captureManually() {
+    _gate.retry();
+    _failedAttempts = 0;
+    return _capture();
+  }
+
+  Future<void> _reviewSession({bool editLast = false}) async {
+    if (_busy || _routePaused) return;
+    _setRoutePaused(true);
+    final wasAutomatic = _automatic;
+    setState(() => _automatic = false);
+    try {
+      final saved = await Navigator.push<int>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SessionReviewScreen(
+            store: widget.store,
+            api: widget.api,
+            drafts: _drafts,
+            editDraftId: editLast && _drafts.isNotEmpty
+                ? _drafts.last.id
+                : null,
+          ),
+        ),
+      );
+      final drafts = await widget.store.loadScanDrafts();
+      if (!mounted) return;
+      setState(() {
+        _drafts = drafts;
+        _measureSession();
+        _status = saved == null
+            ? 'Continue a sessão; suas leituras estão guardadas.'
+            : '$saved cartas adicionadas à coleção.';
+      });
+    } catch (_) {
+      if (mounted)
+        showError(
+          context,
+          'Não foi possível carregar a revisão. Tente novamente.',
+        );
+    } finally {
+      _setRoutePaused(false);
+      if (mounted) setState(() => _automatic = wasAutomatic);
+      if (mounted && _foreground) await _startMonitoring();
+    }
+  }
+
+  Future<void> _releaseCamera() async {
+    _clearTraceWaiting('camera_release');
+    _generation++;
+    _attemptId++;
+    _feedbackPending = false;
+    _timer?.cancel();
+    _monitoring = false;
+    _quality.reset();
+    final old = _camera;
+    _camera = null;
+    if (old != null) await old.dispose();
+  }
+
+  Future<void> _openCamera() async {
+    final generation = ++_generation;
+    _timer?.cancel();
+    _monitoring = false;
+    _quality.reset();
+    final old = _camera;
+    _camera = null;
+    if (old != null) await old.dispose();
+    if (!mounted || !_foreground || generation != _generation) return;
+    CameraController? controller;
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isEmpty)
+        throw StateError('Nenhuma câmera disponível. Use a busca manual.');
+      final rear = cameras.where(
+        (c) => c.lensDirection == CameraLensDirection.back,
+      );
+      controller = CameraController(
+        rear.isEmpty ? cameras.first : rear.first,
+        ResolutionPreset.veryHigh,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.yuv420,
+      );
+      await controller.initialize();
+      await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      if (!mounted || !_foreground || generation != _generation) {
+        await controller.dispose();
+        return;
+      }
+      setState(() {
+        _camera = controller;
+        _error = null;
+        _torch = false;
+      });
+      await _startMonitoring();
+      if (!mounted || !_foreground || generation != _generation) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _focusGuide();
+      });
+      _timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (!_busy &&
+            !_userPaused &&
+            !_routePaused &&
+            _foreground &&
+            !_recovering &&
+            _clock.elapsed - _lastSample > const Duration(seconds: 4) &&
+            _streamRecoveries < 2) {
+          _recoverStream();
+          return;
+        }
+        if (!_busy &&
+            _monitoring &&
+            !_quality.fresh(_clock.elapsed) &&
+            _quality.state.ready) {
+          _quality.reset();
+          if (mounted) setState(() {});
+        }
+        if (!_busy &&
+            !_userPaused &&
+            !_routePaused &&
+            _automatic &&
+            _clock.elapsed >= _retryAfter &&
+            _sessionReady &&
+            (!widget.quick ||
+                _gate.shouldRead(_latestSample, _clock.elapsed)) &&
+            _monitoring &&
+            _quality.state.ready &&
+            _quality.fresh(_clock.elapsed)) {
+          _traceNextCapture?.mark('next_capture_eligible');
+          _traceNextCapture = null;
+          _capture(automatic: true);
+        }
+      });
+    } catch (error) {
+      await controller?.dispose();
+      if (mounted && _foreground && generation == _generation) {
+        setState(
+          () =>
+              _error = error is CameraException && error.code.contains('Access')
+              ? 'Permita o acesso à câmera nas configurações do Android ou use a busca manual.'
+              : 'Não foi possível abrir a câmera: $error',
+        );
+      }
+    }
+  }
+
+  Future<void> _recoverStream() async {
+    _recovering = true;
+    _streamRecoveries++;
+    if (mounted) setState(() => _status = 'Retomando a câmera…');
+    try {
+      await _openCamera();
+      await _notifyReady();
+    } finally {
+      _recovering = false;
+    }
+  }
+
+  Future<void> _startMonitoring({ScanAttemptTrace? trace}) async {
+    final camera = _camera;
+    final generation = _generation;
+    if (camera == null ||
+        !camera.value.isInitialized ||
+        !_foreground ||
+        _routePaused)
+      return;
+    _quality.reset();
+    _lastSample = _clock.elapsed;
+    trace?.mark('stream_resume_start');
+    try {
+      if (!camera.value.isStreamingImages) {
+        await camera.startImageStream((image) {
+          if (!mounted ||
+              _busy ||
+              _userPaused ||
+              _routePaused ||
+              !_foreground ||
+              generation != _generation)
+            return;
+          final now = _clock.elapsed;
+          if (now - _lastSample < const Duration(milliseconds: 160)) return;
+          _lastSample = now;
+          final viewport = _viewport;
+          final guide = _guide;
+          if (viewport == null || guide == null || image.planes.isEmpty) return;
+          try {
+            final plane = image.planes.first;
+            final rotation = image.width > image.height
+                ? camera.description.sensorOrientation
+                : 0;
+            final sample = sampleGuideLuminance(
+              bytes: plane.bytes,
+              imageWidth: image.width,
+              imageHeight: image.height,
+              bytesPerRow: plane.bytesPerRow,
+              bytesPerPixel: plane.bytesPerPixel ?? 1,
+              rotation: rotation,
+              viewportWidth: viewport.width,
+              viewportHeight: viewport.height,
+              left: guide.left,
+              top: guide.top,
+              width: guide.width,
+              height: guide.height,
+            );
+            final hasCard = sample.contrast >= 10 || sample.detail >= 5;
+            if (hasCard && !_hadCard) _guideEntry = now;
+            if (!hasCard) _guideEntry = null;
+            _hadCard = hasCard;
+            _streamRecoveries = 0;
+            _latestSample = sample;
+            if (widget.quick) {
+              final wasWaiting = _gate.waitingForChange;
+              final wasChanged = _gate.changedCard;
+              _gate.observe(sample, now);
+              if (wasWaiting && !_gate.waitingForChange) _failedAttempts = 0;
+              if (ScanTelemetry.enabled &&
+                  hasCard &&
+                  !wasChanged &&
+                  _gate.changedCard) {
+                _traceGuideEstimate = now;
+                _traceEntryKind = 'changed_luminance_heuristic';
+                _traceEvent('guide_entry_estimate', {'kind': _traceEntryKind});
+              }
+            }
+            if (ScanTelemetry.enabled) {
+              if (hasCard && !_traceHadCard) {
+                _traceGuideEstimate = now;
+                _traceEntryKind = 'luminance_presence_heuristic';
+                _traceEvent('guide_entry_estimate', {'kind': _traceEntryKind});
+              }
+              if (!hasCard) {
+                _traceGuideEstimate = null;
+                _traceEntryKind = null;
+              }
+              _traceHadCard = hasCard;
+              _traceStreamSample?.mark('stream_first_sample', {
+                'has_card_heuristic': hasCard,
+              });
+              _traceStreamSample = null;
+            }
+            final old = _quality.state;
+            final state = _quality.observe(sample, now);
+            if (old.signal != state.signal ||
+                old.message != state.message ||
+                !_monitoring) {
+              setState(() {
+                _monitoring = true;
+                _qualityError = null;
+              });
+            }
+          } catch (_) {
+            _quality.reset();
+            setState(() {
+              _monitoring = false;
+              if (!widget.quick) _automatic = false;
+              _qualityError =
+                  'Não foi possível avaliar a imagem. Centralize, toque para focar e capture manualmente.';
+            });
+          }
+        });
+      }
+      if (mounted && generation == _generation)
+        setState(() {
+          _monitoring = true;
+          _qualityError = null;
+        });
+      if (mounted && generation == _generation) {
+        trace?.mark('stream_resume_ack');
+        if (trace != null) _traceStreamSample = trace;
+      }
+    } catch (error) {
+      trace?.mark('stream_resume_failed');
+      debugPrint('Monitor de imagem: $error');
+      if (mounted && generation == _generation)
+        setState(() {
+          _monitoring = false;
+          if (!widget.quick) _automatic = false;
+          _qualityError =
+              'Estabilidade indisponível. Centralize, toque para focar e capture manualmente.';
+        });
+    }
+  }
+
+  Future<void> _focusGuide() async {
+    final camera = _camera;
+    final viewport = _viewport;
+    final guide = _guide;
+    if (camera == null || viewport == null || guide == null) return;
+    if (_busy || !camera.value.isStreamingImages) {
+      _focusRequested = true;
+      if (mounted)
+        setState(() => _status = 'Foco solicitado; ajustando após a foto.');
+      return;
+    }
+    _quality.reset();
+    if (mounted) setState(() {});
+    final point = Offset(
+      guide.center.dx / viewport.width,
+      guide.center.dy / viewport.height,
+    );
+    try {
+      await camera.setFocusMode(FocusMode.auto);
+      await camera.setFocusPoint(point);
+      await camera.setExposurePoint(point);
+    } catch (error) {
+      debugPrint('Foco automático: $error');
+    }
+  }
+
+  Color get _signalColor => switch (_quality.state.signal) {
+    CaptureSignal.red => const Color(0xFFFF6B6B),
+    CaptureSignal.yellow => const Color(0xFFFFC857),
+    CaptureSignal.green => const Color(0xFFB6F36B),
+  };
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _syncAwake();
+    if (_foreground && _sessionReady) {
+      _openCamera();
+    } else {
+      _releaseCamera();
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(ScreenAwake.setEnabled(false));
+    WidgetsBinding.instance.removeObserver(this);
+    _sessionId++;
+    _attemptId++;
+    _releaseCamera();
+    unawaited(
+      _ocr.close().catchError((Object error) {
+        debugPrint('Falha ao encerrar OCR: $error');
+      }),
+    );
+    super.dispose();
+  }
+
+  Future<void> _capture({bool automatic = false}) async {
+    if (_busy) return;
+    final running = _runCapture(automatic: automatic);
+    _captureInFlight = running;
+    try {
+      await running;
+    } finally {
+      if (identical(_captureInFlight, running)) _captureInFlight = null;
+    }
+  }
+
+  Future<void> _runCapture({bool automatic = false}) async {
+    final camera = _camera;
+    final viewport = _viewport;
+    final guide = _guide;
+    if (_busy ||
+        _userPaused ||
+        _routePaused ||
+        !_foreground ||
+        camera == null ||
+        !camera.value.isInitialized ||
+        viewport == null ||
+        guide == null)
+      return;
+    if (automatic &&
+        (!_monitoring ||
+            !_quality.state.ready ||
+            !_quality.fresh(_clock.elapsed)))
+      return;
+    final generation = _generation;
+    final session = _sessionId;
+    final attempt = ++_attemptId;
+    if (!automatic) {
+      _traceNextCapture?.mark('next_capture_manual');
+      _traceNextCapture = null;
+    }
+    final trace = ScanTelemetry.enabled
+        ? ScanAttemptTrace(
+            session: _traceSession,
+            cycle: session,
+            attempt: attempt,
+            profile: _profile.name,
+            captureMode: _quality.mode.name,
+            startUs: _clock.elapsedMicroseconds,
+            nowUs: () => _clock.elapsedMicroseconds,
+            entryEstimateUs: _traceGuideEstimate?.inMicroseconds,
+            entryKind: _traceEntryKind,
+          )
+        : null;
+    trace?.mark('capture_start', {'automatic': automatic});
+    bool current() => _current(generation, session, attempt);
+    final timing = Stopwatch()..start();
+    var previousMs = 0;
+    int? rss;
+    if (attempt % 10 == 0) {
+      try {
+        rss = ProcessInfo.currentRss;
+      } catch (_) {}
+    }
+    void mark(String phase) {
+      final total = timing.elapsedMilliseconds;
+      debugPrint(
+        'MTG_SCAN session=$session attempt=$attempt $phase=${total - previousMs}ms total=${total}ms drafts=${_drafts.length} session_photo_bytes=$_sessionPhotoBytes session_candidates=$_sessionCandidates rss_bytes=${rss ?? "unavailable"} ${OfficialImages.cache.diagnostics}',
+      );
+      previousMs = total;
+    }
+
+    setState(() {
+      _busy = true;
+      _monitoring = false;
+      _nextPrompt = false;
+      _status = 'Capturando imagem…';
+    });
+    _pendingPhoto = null;
+    File? original;
+    if (widget.quick) _gate.probed(_clock.elapsed);
+    try {
+      // Pausa o stream antes da foto para evitar conflito de use cases CameraX.
+      if (camera.value.isStreamingImages) {
+        trace?.mark('stream_stop_start');
+        await camera.stopImageStream().timeout(const Duration(seconds: 8));
+        trace?.mark('stream_stop_done');
+      }
+      if (!current()) return;
+      trace?.mark('photo_start');
+      final capture = await camera.takePicture().timeout(
+        const Duration(seconds: 8),
+      );
+      mark('capture');
+      trace?.mark('photo_done');
+      original = File(capture.path);
+      if (!current()) return;
+      setState(() => _status = 'Lendo texto da carta…');
+      trace?.mark('photo_read_start');
+      final photoBytes = await original.readAsBytes();
+      trace?.mark('photo_read_done', {'bytes': photoBytes.length});
+      trace?.mark('ocr_start');
+      final reading = await _ocr
+          .read({
+            'bytes': photoBytes,
+            'viewportWidth': viewport.width,
+            'viewportHeight': viewport.height,
+            'left': guide.left,
+            'top': guide.top,
+            'width': guide.width,
+            'height': guide.height,
+            'enhanceFooter': _profile.enhanceFooter,
+            'maxOcrWidth': _profile.maxOcrWidth,
+            if (trace != null) 'trace': trace,
+            'deadlineUtcMs': DateTime.now()
+                .add(const Duration(seconds: 10))
+                .millisecondsSinceEpoch,
+          })
+          .timeout(const Duration(seconds: 10));
+      mark('ocr');
+      trace?.mark('ocr_done');
+      if (!current()) return;
+      _pendingPhoto =
+          reading.thumbnail ??
+          (reading.photo == null
+              ? null
+              : await compute(sessionThumbnail, reading.photo!));
+      if (!current()) {
+        _pendingPhoto = null;
+        return;
+      }
+      if (automatic &&
+          _quality.mode == CaptureMode.precision &&
+          reading.quality?.problem != null) {
+        trace?.outcome = 'quality_rejected';
+        setState(() => _status = reading.quality!.problem!);
+        return;
+      }
+      if (reading.text.trim().isEmpty) {
+        trace?.outcome = 'empty_ocr';
+        if (widget.quick) {
+          setState(() => _unresolved('Aguardando carta legível…'));
+        } else {
+          setState(() => _automatic = false);
+          showError(
+            context,
+            'Texto não encontrado. Ajuste foco, iluminação e posição.',
+          );
+        }
+        return;
+      }
+      final evidence = CardEvidence.fromReading(reading);
+      if (evidence.name != null)
+        trace?.mark('name_hint', {
+          'name': evidence.name!.substring(
+            0,
+            math.min(256, evidence.name!.length),
+          ),
+          'validated': false,
+        });
+      final lastPrint = _drafts.isEmpty ? null : _drafts.last.selected;
+      if (widget.quick &&
+          lastPrint != null &&
+          !_gate.changedCard &&
+          evidence.setCode == lastPrint.setCode &&
+          evidence.number == canonicalNumber(lastPrint.collectorNumber) &&
+          evidence.name != null &&
+          canonicalName(evidence.name!) == canonicalName(lastPrint.name)) {
+        trace?.outcome = 'duplicate_rejected';
+        setState(
+          () => _status =
+              'Já lida. Troque a carta; para cópia igual, deixe o guia vazio.',
+        );
+        return;
+      }
+      setState(() => _status = 'Buscando a impressão…');
+      final resolutionTiming = Stopwatch()..start();
+      trace?.mark('visual_start');
+      final visualCandidates =
+          _visualExperiment && _visual.ready && reading.photo != null
+          ? await _visual.shortlist(reading.photo!)
+          : <CardPrint>[];
+      if (!current()) return;
+      trace?.mark('visual_done');
+      trace?.mark('lookup_start');
+      final recognition = await PrintResolver(widget.api)
+          .resolve(
+            reading,
+            deferVisualComparison: widget.quick,
+            stillCurrent: () =>
+                current() && resolutionTiming.elapsed < _profile.deadline,
+            profile: _profile,
+            library: _library,
+            visualCandidates: visualCandidates,
+          )
+          .timeout(_profile.deadline);
+      mark('scryfall');
+      trace?.mark('candidates_ready', {
+        'count': recognition.candidates.length,
+        'suggested_print_id': recognition.suggestedPrint?.id,
+        'exact_evidence': recognition.exactEvidence,
+        'stale': recognition.stale,
+        'needs_print_check': recognition.deferredPrintCheck,
+        'require_review': recognition.requireReview,
+      });
+      if (!current()) return;
+      if (widget.quick) {
+        if (recognition.candidates.isEmpty) {
+          trace?.outcome = 'not_found';
+          setState(
+            () => _unresolved(
+              'Carta não identificada. Ajuste o enquadramento ou pesquise manualmente.',
+            ),
+          );
+          return;
+        }
+        mark('decision');
+        setState(() => _status = 'Guardando leitura para revisão…');
+        await _stage(
+          recognition,
+          reading: reading,
+          stillCurrent: current,
+          trace: trace,
+        );
+        if (current()) _failedAttempts = 0;
+        mark('draft');
+        return;
+      }
+      _setRoutePaused(true);
+      final saved = await Navigator.push<CollectionCard>(
+        context,
+        MaterialPageRoute(
+          builder: (_) {
+            if (recognition.candidates.length == 1) {
+              final candidate = recognition.candidates.single;
+              return ConfirmationScreen(
+                card: candidate.card,
+                store: widget.store,
+                stale: recognition.stale,
+                confidence: candidate.confidence,
+                recognitionNote:
+                    '${candidate.reason}\n${recognition.warning ?? ''}',
+                incorrectBuilder: (_) =>
+                    SearchScreen(store: widget.store, api: widget.api),
+              );
+            }
+            return RecognitionScreen(
+              recognition: recognition,
+              store: widget.store,
+              api: widget.api,
+            );
+          },
+        ),
+      );
+      trace?.outcome = saved == null
+          ? 'manual_review_cancelled'
+          : 'manual_saved';
+      if (mounted && saved != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Carta adicionada à coleção.')),
+        );
+      }
+      if (mounted && !widget.quick) setState(() => _automatic = false);
+    } catch (error) {
+      if (current()) {
+        trace?.outcome = 'error';
+        trace?.mark('error', {'type': error.runtimeType.toString()});
+      }
+      if (current()) {
+        // A failed native OCR may not return its crop. Retain only a reduced
+        // captured photo on this error path, before temporary-file cleanup.
+        if (widget.quick && _pendingPhoto == null && original != null) {
+          try {
+            final bytes = await original.readAsBytes();
+            if (bytes.length >= 16)
+              _pendingPhoto = await compute(sessionThumbnail, bytes);
+          } catch (_) {
+            /* A failed capture can have no readable photo. */
+          }
+          if (!current()) {
+            _pendingPhoto = null;
+            return;
+          }
+        }
+        setState(() {
+          if (!widget.quick) _automatic = false;
+          _unresolved('Leitura não salva. Tentando novamente…');
+        });
+        debugPrint('Falha na leitura: $error');
+        if (!widget.quick)
+          showError(
+            context,
+            'Não foi possível ler a carta. Ajuste foco e iluminação e tente novamente.',
+          );
+      }
+    } finally {
+      try {
+        if (original != null && await original.exists())
+          await original.delete();
+      } catch (_) {
+        // Limpeza de arquivo temporário não impede liberar os controles.
+      }
+      if (!widget.quick) _setRoutePaused(false);
+      if (mounted && _foreground && generation == _generation) {
+        await _startMonitoring(trace: trace);
+        if (current()) _traceNextCapture = trace;
+      }
+      if (mounted && session == _sessionId) setState(() => _busy = false);
+      if (mounted && _foreground && generation == _generation) {
+        if (_focusRequested) {
+          _focusRequested = false;
+          await _focusGuide();
+        }
+        await _notifyReady();
+      }
+      mark('finished');
+      if (trace != null) {
+        if (!trace.kept && !current())
+          trace.outcome = 'cancelled_or_superseded';
+        trace.finish();
+      }
+    }
+  }
+
+  Future<void> _manual() async {
+    _setRoutePaused(true);
+    final wasAutomatic = _automatic;
+    setState(() => _automatic = false);
+    try {
+      if (widget.quick) {
+        final selected = await Navigator.push<CardPrint>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SearchScreen(
+              store: widget.store,
+              api: widget.api,
+              selectOnly: true,
+            ),
+          ),
+        );
+        if (selected != null && mounted)
+          await _stage(
+            Recognition([PrintCandidate(selected, 1, 'Escolha manual')]),
+            manual: true,
+          );
+      } else {
+        await Navigator.push<CollectionCard>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SearchScreen(store: widget.store, api: widget.api),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted)
+        showError(
+          context,
+          'Não foi possível guardar a leitura. Tente novamente.',
+        );
+    } finally {
+      _setRoutePaused(false);
+      if (mounted) setState(() => _automatic = wasAutomatic);
+      if (mounted && _foreground) {
+        await _startMonitoring();
+        await _notifyReady();
+      }
+    }
+  }
+
+  Future<void> _changeProfile(ScanProfile profile) async {
+    setState(() => _profile = profile);
+    try {
+      await widget.store.writeCache(
+        'mtg-local:scanner:profile',
+        CacheEntry(profile.name, DateTime.utc(2100)),
+      );
+    } catch (_) {
+      /* Mode still applies to this session. */
+    }
+  }
+
+  Future<void> _pickProfile() async {
+    if (_busy) return;
+    _setRoutePaused(true);
+    try {
+      final picked = await showModalBottomSheet<ScanProfile>(
+        context: context,
+        builder: (c) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final profile in ScanProfile.values)
+                ListTile(
+                  title: Text(profile.label),
+                  leading: Icon(
+                    _profile == profile
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                  ),
+                  subtitle: Text(switch (profile) {
+                    ScanProfile.fast =>
+                      'Uma leitura inicial; dúvidas ficam para revisão.',
+                    ScanProfile.balanced =>
+                      'Rodapé seletivo; reimpressões conferidas na revisão.',
+                    ScanProfile.rigorous =>
+                      'Verificações adicionais antes de liberar a próxima carta.',
+                  }),
+                  onTap: () => Navigator.pop(c, profile),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (picked != null && mounted) await _changeProfile(picked);
+    } finally {
+      _setRoutePaused(false);
+    }
+  }
+
+  Future<void> _prepareVisual() async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Preparar experimento visual?'),
+        content: const Text(
+          'Até 200 imagens de referência das primeiras três edições locais, limite de 20 MB. É um piloto opcional; similaridade de arte não confirma edição nem acabamento.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Preparar referências'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted) return;
+    var cancelled = false, text = 'Preparando referências…', done = false;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => StatefulBuilder(
+        builder: (_, refresh) {
+          if (!done) {
+            done = true;
+            Future<void>(() async {
+              try {
+                await _visual.prepare(
+                  _library,
+                  current: () => mounted && c.mounted && !cancelled,
+                  progress: (n, total, bytes) {
+                    if (c.mounted)
+                      refresh(
+                        () => text =
+                            '$n/$total imagens · ${(bytes / 1024 / 1024).toStringAsFixed(2)} MB',
+                      );
+                  },
+                );
+                if (c.mounted) Navigator.pop(c);
+              } catch (e) {
+                if (c.mounted) {
+                  refresh(() => text = e.toString());
+                }
+              }
+            });
+          }
+          return AlertDialog(
+            title: const Text('Experimento visual'),
+            content: Text(text),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  cancelled = true;
+                  Navigator.pop(c);
+                },
+                child: const Text('Cancelar / fechar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _settings() async {
+    _setRoutePaused(true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheetContext) => StatefulBuilder(
+          builder: (_, updateSheet) {
+            void update(VoidCallback change) {
+              setState(change);
+              updateSheet(() {});
+            }
+
+            return SafeArea(
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Ajustes do scanner',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      SwitchListTile(
+                        title: const Text('Experimento visual local'),
+                        subtitle: Text(
+                          _visual.ready
+                              ? '${_visual.signatures.length} referências; OCR decide a impressão'
+                              : 'Prepare referências primeiro; OCR permanece disponível',
+                        ),
+                        value: _visualExperiment,
+                        onChanged: _visual.ready
+                            ? (v) => update(() => _visualExperiment = v)
+                            : null,
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          await _prepareVisual();
+                          if (mounted) updateSheet(() {});
+                        },
+                        child: const Text('Preparar referências visuais'),
+                      ),
+                      const Text('Modo de leitura'),
+                      DropdownButton<ScanProfile>(
+                        value: _profile,
+                        items: ScanProfile.values
+                            .map(
+                              (p) => DropdownMenuItem(
+                                value: p,
+                                child: Text(p.label),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (p) async {
+                          await _changeProfile(p!);
+                          if (mounted) updateSheet(() {});
+                        },
+                      ),
+                      const Text(
+                        'Rápido encaminha dúvidas à revisão. Equilibrado aprofunda dados ausentes. Rigoroso exige evidência mais consistente. Nenhum modo espera um tempo programado.',
+                      ),
+                      ListTile(
+                        title: const Text('Edições e dados locais'),
+                        subtitle: Text(
+                          _library.selected.isEmpty
+                              ? 'Busca geral'
+                              : _library.selected.join(', ').toUpperCase(),
+                        ),
+                        trailing: const Icon(Icons.download),
+                        onTap: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => EditionLibraryScreen(
+                                library: _library,
+                                api: widget.api,
+                              ),
+                            ),
+                          );
+                          await _visual.load(_library);
+                          if (!_visual.ready) _visualExperiment = false;
+                          if (mounted) updateSheet(() {});
+                        },
+                      ),
+                      SegmentedButton<CaptureMode>(
+                        segments: const [
+                          ButtonSegment(
+                            value: CaptureMode.handheld,
+                            label: Text('Na mão'),
+                          ),
+                          ButtonSegment(
+                            value: CaptureMode.precision,
+                            label: Text('Alta precisão'),
+                          ),
+                        ],
+                        selected: {_quality.mode},
+                        onSelectionChanged: (values) => update(() {
+                          _quality.mode = values.single;
+                        }),
+                      ),
+                      Text(
+                        _quality.mode == CaptureMode.handheld
+                            ? 'Tolera pequenos movimentos ao segurar o celular. Capturar funciona com qualquer cor.'
+                            : 'Para celular apoiado ou scanner fixo. Capturar também permite uma leitura manual.',
+                      ),
+                      SwitchListTile(
+                        title: const Text('Captura automática'),
+                        subtitle: const Text(
+                          'Consulta somente quando a imagem fica estável e o indicador está verde.',
+                        ),
+                        value: _automatic,
+                        onChanged: _monitoring
+                            ? (value) => update(() => _automatic = value)
+                            : null,
+                      ),
+                      if (widget.quick)
+                        const Text(
+                          'O beep confirma uma leitura guardada. Edição e foil são revisados no fim. Para cópias iguais, retire a carta do guia por um instante. O som usa o volume de mídia.',
+                        ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(sheetContext),
+                        child: const Text('Concluir'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      _setRoutePaused(false);
+      if (mounted && _foreground) await _startMonitoring();
+    }
+  }
+
+  Future<void> _flash() async {
+    final camera = _camera;
+    if (camera == null) return;
+    try {
+      await camera.setFlashMode(_torch ? FlashMode.off : FlashMode.torch);
+      if (mounted) setState(() => _torch = !_torch);
+    } catch (error) {
+      if (mounted) setState(() => _status = 'Lanterna indisponível: $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    body: LayoutBuilder(
+      builder: (context, constraints) {
+        _viewport = Size(constraints.maxWidth, constraints.maxHeight);
+        final height = math.min(
+          constraints.maxHeight * .46,
+          constraints.maxWidth * .8 * 88 / 63,
+        );
+        final width = height * 63 / 88;
+        _guide = Rect.fromLTWH(
+          (constraints.maxWidth - width) / 2,
+          constraints.maxHeight * .22,
+          width,
+          height,
+        );
+        final camera = _camera;
+        final preview = camera?.value.previewSize;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (camera != null && preview != null && camera.value.isInitialized)
+              ClipRect(
+                child: SizedBox.expand(
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    child: SizedBox(
+                      width: preview.height,
+                      height: preview.width,
+                      child: CameraPreview(camera),
+                    ),
+                  ),
+                ),
+              ),
+            if (_error == null && camera == null)
+              const Center(child: CircularProgressIndicator()),
+            if (camera != null)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _focusGuide,
+                ),
+              ),
+            if (camera != null)
+              Positioned.fromRect(
+                rect: _guide!,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: _signalColor, width: 3),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                ),
+              ),
+            if (widget.quick && _nextPrompt && camera != null)
+              Positioned(
+                top: _guide!.bottom + 4,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      color: Colors.black87,
+                      child: const Text(
+                        'PRÓXIMO',
+                        semanticsLabel: 'Carta lida. Próxima carta',
+                        style: TextStyle(
+                          color: Colors.greenAccent,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            SafeArea(
+              child: Column(
+                children: [
+                  Container(
+                    color: Colors.black54,
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.arrow_back),
+                        ),
+                        Expanded(
+                          child: Text(
+                            widget.quick ? 'Scanner Rápido' : 'Escanear carta',
+                          ),
+                        ),
+                        if (widget.quick)
+                          IconButton(
+                            tooltip: 'Resetar sessão',
+                            onPressed:
+                                _recovering || _routePaused || _drafts.isEmpty
+                                ? null
+                                : _resetSession,
+                            icon: const Icon(Icons.restart_alt),
+                          ),
+                        IconButton(
+                          tooltip: 'Lanterna',
+                          onPressed: _flash,
+                          icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (camera != null)
+                    Container(
+                      margin: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.black87,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.circle, size: 14, color: _signalColor),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _userPaused
+                                      ? 'Pausado'
+                                      : _busy
+                                      ? 'Lendo carta…'
+                                      : _qualityError ?? _quality.state.message,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  Material(
+                    color: Colors.black87,
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : _pickProfile,
+                      icon: const Icon(Icons.speed),
+                      label: Text('Modo: ${_profile.label}'),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (widget.quick)
+                    Container(
+                      color: Colors.black87,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextButton.icon(
+                              onPressed: _routePaused ? null : _pauseOrResume,
+                              icon: Icon(
+                                _userPaused ? Icons.play_arrow : Icons.pause,
+                              ),
+                              label: Text(_userPaused ? 'Retomar' : 'Pausar'),
+                            ),
+                          ),
+                          Expanded(
+                            child: TextButton.icon(
+                              onPressed: _userPaused || _routePaused
+                                  ? null
+                                  : _skipAttempt,
+                              icon: const Icon(Icons.skip_next),
+                              label: const Text('Pular tentativa'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight * .27,
+                    ),
+                    child: SingleChildScrollView(
+                      child: Container(
+                        color: Colors.black87,
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.quick)
+                              Text(
+                                '${_drafts.length} leituras guardadas · $_unresolvedCount sem sugestão de edição',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            if (widget.quick && _drafts.isNotEmpty) ...[
+                              Material(
+                                color: Colors.transparent,
+                                child: ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: _drafts.last.photo == null
+                                      ? const Icon(Icons.style)
+                                      : Image.memory(
+                                          _drafts.last.photo!,
+                                          width: 40,
+                                          errorBuilder: (_, __, ___) =>
+                                              const Icon(Icons.style),
+                                        ),
+                                  title: Text(
+                                    _drafts.last.selected?.displayName ??
+                                        (_drafts.last.unresolved
+                                            ? 'Foto não resolvida'
+                                            : 'Impressão pendente'),
+                                    maxLines: 1,
+                                  ),
+                                  subtitle: Text(
+                                    _drafts.last.selected == null
+                                        ? 'Confira na revisão'
+                                        : '${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
+                                  ),
+                                  onTap: _busy
+                                      ? null
+                                      : () => _reviewSession(editLast: true),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed:
+                                    _busy ||
+                                        _userPaused ||
+                                        !_drafts.last.finishValid
+                                    ? null
+                                    : _sameCopy,
+                                child: const Text('+1 cópia igual'),
+                              ),
+                            ],
+                            if (_pendingPhoto != null && widget.quick)
+                              TextButton(
+                                onPressed: _busy || _userPaused
+                                    ? null
+                                    : _saveUnresolved,
+                                child: const Text('Guardar foto para revisão'),
+                              ),
+                            if (_error != null)
+                              Text(_error!)
+                            else
+                              Text(
+                                _status,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            if (_error != null)
+                              TextButton(
+                                onPressed: _initialize,
+                                child: const Text('Tentar câmera novamente'),
+                              ),
+                            if (_busy) const LinearProgressIndicator(),
+                            if (!widget.quick)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Text(
+                                  'Carta em pé. Alinhe as bordas; nome e rodapé visíveis. Toque para focar.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Ajustes',
+                                  onPressed: _busy || camera == null
+                                      ? null
+                                      : _settings,
+                                  icon: const Icon(Icons.tune),
+                                ),
+                                if (widget.quick) ...[
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: _busy ? null : _reviewSession,
+                                      child: const Text(
+                                        'Revisar sessão',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Expanded(
+                                  child: FilledButton(
+                                    onPressed:
+                                        _busy || _userPaused || camera == null
+                                        ? null
+                                        : _captureManually,
+                                    child: const Text(
+                                      'Capturar',
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            TextButton(
+                              onPressed: _busy || _userPaused ? null : _manual,
+                              child: const Text('Pesquisar manualmente'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}

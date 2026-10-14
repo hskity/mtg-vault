@@ -1,0 +1,3 @@
+0.1.6 concluída: análise limpa e 48 testes aprovados; APK release compilado e validado. Coleções nomeadas, destino do lote, miniaturas/cache/prefetch, cache Future corrigido e CSV LigaMagic/Moxfield/Archidekt. Instalar como atualização sem desinstalar. Importações externas e seletor de arquivo no S22 não validados.
+
+APK release ARM64 0.1.6, versionCode 2007, pacote br.com.henrique.mtg_vault, minSdk24/target36. Assinatura válida e mesma chave preservada. Plugins SQLite/câmera/OCR e construtores ML Kit validados no APK final. SHA256: 5bc62ef0f87939c20df8c160b1c4b6737410a0e14ed8c6c99cf81b7d8c935f6d. Tamanho: 33210371 bytes. Seletor Android real e importações nos serviços pendentes de teste físico.

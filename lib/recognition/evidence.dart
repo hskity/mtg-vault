@@ -1,0 +1,136 @@
+import 'ocr_service.dart';
+
+String canonicalNumber(String number) =>
+    number.trim().toLowerCase().replaceFirst(RegExp(r'^0+(?=\d)'), '');
+
+String canonicalName(String name) =>
+    name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9à-ÿ]'), '');
+
+class CardEvidence {
+  const CardEvidence({
+    this.name,
+    this.setCode,
+    this.number,
+    this.language,
+    this.conflicting = false,
+    this.numberCorrected = false,
+  });
+  final String? name, setCode, number, language;
+  final bool conflicting, numberCorrected;
+
+  factory CardEvidence.fromReading(OcrReading reading) {
+    final titles = reading.lines
+        .where(
+          (line) =>
+              line.top < .18 && RegExp(r'[A-Za-zÀ-ÿ]{3}').hasMatch(line.text),
+        )
+        .toList();
+    // Some alternate frames place the title below the usual top strip.
+    final fallbackTitles = titles.isEmpty
+        ? reading.lines
+              .where(
+                (line) =>
+                    line.top < .42 &&
+                    line.left < .8 &&
+                    RegExp(r'[A-Za-zÀ-ÿ]{3}').hasMatch(line.text),
+              )
+              .toList()
+        : titles;
+    final title = fallbackTitles.isEmpty
+        ? null
+        : fallbackTitles.first.text
+              .replaceAll(RegExp(r'\{[^}]*\}'), '')
+              .replaceFirst(RegExp(r'\s+[0-9]+.*$'), '')
+              .trim();
+    final lowerLines = reading.lines.where((line) => line.top > .72).toList();
+    final footer =
+        (lowerLines.isEmpty
+                ? reading.lines.where((line) => line.top > .58)
+                : lowerLines)
+            .map((line) => line.text.toUpperCase())
+            .join(' ');
+    final codes = RegExp(
+      r'\b([A-Z0-9]{2,6})\s*[•·|—-]?\s+(EN|PT|ES|FR|DE|IT|JA|KO|RU|ZHS|ZHT)\b',
+    ).allMatches(footer).where((m) => !RegExp(r'^\d+$').hasMatch(m[1]!)).toList();
+    final pairs = codes
+        .map((m) => '${m[1]!.toLowerCase()}:${m[2]!.toLowerCase()}')
+        .toSet();
+    final sets = pairs.map((p) => p.split(':').first).toSet();
+    final standaloneSets = RegExp(
+      r'\b(?=[A-Z0-9]{2,6}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]+\b',
+    ).allMatches(footer).map((m) => m[0]!.toLowerCase()).toSet();
+    // Repair only collector-number fields, never names or set codes.
+    final numbers = <String>{};
+    var corrected = false;
+    String? collector(String token) {
+      if (RegExp(r'^[0-9]{1,5}[A-Z★†*]?$').hasMatch(token)) {
+        return canonicalNumber(token);
+      }
+      if (!RegExp(r'[0-9]').hasMatch(token)) return null;
+      final fixed = token
+          .replaceAll(RegExp('[OQ]'), '0')
+          .replaceAll(RegExp(r'[IL|]'), '1')
+          .replaceAll('S', '5')
+          .replaceAll('B', '8');
+      if (!RegExp(r'^[0-9]{1,5}[A-Z★†*]?$').hasMatch(fixed)) return null;
+      corrected = true;
+      return canonicalNumber(fixed);
+    }
+
+    final collectorSets = <String>{};
+    for (final match in RegExp(
+      r'\b[CURML]\s+([0-9OQIL|SB]{1,5}[A-Z★†*]?)(?![A-Z0-9★†*])(?:\s+([A-Z0-9]{2,6})\b)?',
+    ).allMatches(footer)) {
+      final number = collector(match[1]!);
+      if (number == null) continue;
+      numbers.add(number);
+      standaloneSets.remove(match[1]!.toLowerCase());
+      final code = match[2]?.toLowerCase();
+      if (code != null &&
+          !RegExp(r'^\d+$').hasMatch(code) &&
+          ![
+            'en',
+            'pt',
+            'es',
+            'fr',
+            'de',
+            'it',
+            'ja',
+            'ko',
+            'ru',
+            'zhs',
+            'zht',
+          ].contains(code)) {
+        collectorSets.add(code);
+      }
+    }
+    for (final match in RegExp(
+      r'\b([0-9OQIL|SB]{1,5}[A-Z★†*]?)\s*/\s*[0-9]{1,5}\b',
+    ).allMatches(footer)) {
+      final number = collector(match[1]!);
+      if (number != null) {
+        numbers.add(number);
+        standaloneSets.remove(match[1]!.toLowerCase());
+      }
+    }
+    if (pairs.isEmpty) standaloneSets.addAll(collectorSets);
+    final languages = RegExp(
+      r'\b(EN|PT|ES|FR|DE|IT|JA|KO|RU|ZHS|ZHT)\b',
+    ).allMatches(footer).map((m) => m[1]!.toLowerCase()).toSet();
+    return CardEvidence(
+      numberCorrected: corrected,
+      name: title?.isEmpty == true ? null : title,
+      setCode: sets.length == 1
+          ? sets.single
+          : pairs.isEmpty && standaloneSets.length == 1
+          ? standaloneSets.single
+          : null,
+      language: languages.length == 1 ? languages.single : null,
+      number: numbers.length == 1 ? numbers.single : null,
+      conflicting:
+          sets.length > 1 ||
+          numbers.length > 1 ||
+          (pairs.isEmpty && standaloneSets.length > 1),
+    );
+  }
+}

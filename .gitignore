@@ -1,0 +1,25 @@
+# Flutter / Android outputs and machine-specific paths
+.dart_tool/
+build/
+.gradle/
+.cxx/
+.kotlin/
+/android/local.properties
+/android/local.properties.*
+/.flutter-plugins
+/.flutter-plugins-dependencies
+# Signing stays on the notebook, outside repository history.
+*.keystore
+*.jks
+key.properties
+# Local credentials, records, generated distributions.
+.env
+.env.*
+*.pem
+*.p12
+*.apk
+*.aab
+*.zip
+*.log
+__pycache__/
+*.pyc

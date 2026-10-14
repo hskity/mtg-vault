@@ -1,0 +1,55 @@
+{
+  "created_at": "2026-10-14T15:56:32-03:00",
+  "baseline": "0.1.13+14",
+  "mode": "execução autônoma por dependências; sem subagentes",
+  "phases": [
+    {
+      "id": 1,
+      "name": "Consultas e cache",
+      "estimated_effort": "45–90 min",
+      "status": "concluída e validada",
+      "dependency": "base0.1.13 preservada",
+      "criteria": "Cache atual não espera rede; requisições repetidas coalescidas; intervalo150ms;429/cancelamento/timeout/cachevencido preservados; benchmark comparável"
+    },
+    {
+      "id": 2,
+      "name": "Medição do caminho completo e APK",
+      "estimated_effort": "1–2 h",
+      "status": "concluída e validada",
+      "dependency": "etapa1 validada",
+      "criteria": "Eventos distintos para captura/preparo/OCR/nome/candidatos/impressão/persistência/feedback/primeiro quadro/aptidão da próxima; perdas/cancelamentos não omitidos; APK assinado e coletor de logs pronto"
+    },
+    {
+      "id": 3,
+      "name": "Comparação física no S22",
+      "estimated_effort": "1–2 h com lote conhecido",
+      "status": "aguarda ação externa: S22 autorizado e lote conhecido",
+      "dependency": "S22 com atualização/depuração e100cartas com impressão conhecida",
+      "criteria": "Linha de base0.1.13 vs versão instrumentada; início/meio/fim; novas/repetidas/rede/offline; mediana/p95 e corretas/min incluindo revisão; memória/temperatura"
+    },
+    {
+      "id": 4,
+      "name": "Consulta local indexada de maior cobertura",
+      "estimated_effort": "0,5–2 dias de esforço",
+      "status": "condicional à medição",
+      "dependency": "etapa3: rede/busca é custo relevante; orçamento de dados definido",
+      "criteria": "Protótipo reversível, cobertura declarada, índices/atualização atômica, desconhecidas/reimpressões/idiomas não viram certeza; comparação real"
+    },
+    {
+      "id": 5,
+      "name": "Experimento quadro de vídeo e OCR direcionado",
+      "estimated_effort": "1–3 dias de esforço",
+      "status": "condicional à medição",
+      "dependency": "etapa3: captura/preparo/OCR é custo relevante",
+      "criteria": "A/B com fallback à foto/carta inteira; rodapé legível; latestframe; sem fila velha; precisão e sessões100+ preservadas"
+    },
+    {
+      "id": 6,
+      "name": "Consolidar caminho vencedor",
+      "estimated_effort": "0,5–1 dia após dados",
+      "status": "pendente",
+      "dependency": "A/B suficiente e todas as proteções aprovadas",
+      "criteria": "Escolher pelo ganho em cartas corretas/min e p95, incluindo revisão; gerar APK/fontes/checkpoint; servidor/motor visual só com justificativa e decisão externa quando necessária"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+0.1.11+12, versionCode2012, br.com.henrique.mtg_vault, ARM64 exclusivo, min24/target36.
+105 testes aprovados; análise sem issues. Todas as seis etapas implementadas, com piloto visual opcional/limitado e validações Linux descritas em RELATORIO_ETAPAS_1_A_6_011.md.
+Assinatura v2 válida, certificado SHA256 298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397, idêntico à chave preservada e APK anterior.
+Plugins SQLite/câmera/OCR/registrador Flutter e construtores públicos ML Kit presentes no DEX, mapping da compilação atual conferido.
+APK 33167091 bytes; SHA256 5441abc55c4bbd7eb138d98ddde20ce45b034c203a761ba018555d8f274da6fa.
+Schema SQLite v5 e pubspec.lock preservados. Novos atributos de pendências em JSON retrocompatível.
+Sem S22 conectado. Não comprovadas metas de tempo/precisão/memória/aquecimento físicos. Nenhum servidor novo, API paga ou integração LigaMagic.

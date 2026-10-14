@@ -1,0 +1,6 @@
+0.1.10+11, versionCode 2011, ARM64 exclusivo, package br.com.henrique.mtg_vault, minSdk24/targetSdk36.
+Build release concluído em 308,1s. APK 33101407 bytes; SHA256 360d9cb937aca85e5649600162434bf7a901aec66cb7b17fda35d7c7c0c46a26.
+Assinatura v2 válida; certificado SHA256 298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397, igual ao APK 0.1.9 e ao certificado exportado da chave preservada.
+Chave SHA256 f753ce4c4d12f63aa9abbc4d0939bbd37f4f28e82f9549d5d2bd63bb637d3fb5. Schema v5 e pubspec.lock idênticos à base.
+Plugins SQLite/câmera/OCR/registrador Flutter e construtores públicos ML Kit validados no DEX usando mapping R8 desta compilação.
+Análise sem issues; 74 testes passaram. Simulação de 100 leituras documentada; sem teste físico S22.

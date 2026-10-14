@@ -1,0 +1,593 @@
+import 'package:flutter/material.dart';
+import '../../recognition/scan_telemetry.dart';
+import '../collection/collection_picker.dart';
+import '../../data/official_images.dart';
+import '../../data/collection_store.dart';
+import '../../data/scryfall_client.dart';
+import '../../domain/card_print.dart';
+import '../../domain/scan_draft.dart';
+import '../../domain/collection_card.dart';
+import '../cards/search_screen.dart';
+import '../shared/card_widgets.dart';
+
+class SessionReviewScreen extends StatefulWidget {
+  const SessionReviewScreen({
+    super.key,
+    required this.store,
+    required this.api,
+    required this.drafts,
+    this.editDraftId,
+  });
+  final CollectionStore store;
+  final ScryfallClient api;
+  final List<ScanDraft> drafts;
+  final String? editDraftId;
+  @override
+  State<SessionReviewScreen> createState() => _SessionReviewScreenState();
+}
+
+class _SessionReviewScreenState extends State<SessionReviewScreen> {
+  late final List<ScanDraft> _drafts = List.of(widget.drafts);
+  final _selected = <String>{};
+  bool _busy = false, _checking = false, _cancelChecks = false;
+  String _checkStatus = "";
+  @override
+  void initState() {
+    super.initState();
+    ScanTelemetry.emit('review_open', {'draft_count': _drafts.length});
+    if (widget.editDraftId != null)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final drafts = _drafts.where((d) => d.id == widget.editDraftId);
+        if (mounted && drafts.isNotEmpty) _choose(drafts.first);
+      });
+  }
+
+  Future<void> _edit(ScanDraft draft, VoidCallback change) async {
+    final before = draft.toRow();
+    setState(() {
+      _busy = true;
+      change();
+    });
+    try {
+      await widget.store.saveScanDraft(draft);
+      ScanTelemetry.emit('review_persisted', {
+        'draft_id': draft.id,
+        'engine_ready': draft.ready,
+        'print_id': draft.selected?.id,
+        'inferred': draft.inferred,
+        'needs_print_check': draft.needsPrintCheck,
+      });
+    } catch (_) {
+      final i = _drafts.indexOf(draft);
+      if (i >= 0) _drafts[i] = ScanDraft.fromRow(before);
+      if (mounted) showError(context, 'Não foi possível guardar a alteração.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _choose(ScanDraft draft) async {
+    ScanTelemetry.emit('review_choice_start', {'draft_id': draft.id});
+    final card = await Navigator.push<CardPrint>(
+      context,
+      MaterialPageRoute(
+        builder: (choiceContext) => Scaffold(
+          appBar: AppBar(title: const Text('Escolher edição')),
+          body: ListView(
+            children: [
+              if (draft.photo != null)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Image.memory(
+                    draft.photo!,
+                    height: 180,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.broken_image),
+                  ),
+                ),
+              TextButton.icon(
+                icon: const Icon(Icons.search),
+                label: const Text('Pesquisar outra carta ou edição'),
+                onPressed: () async {
+                  final found = await Navigator.push<CardPrint>(
+                    choiceContext,
+                    MaterialPageRoute(
+                      builder: (_) => SearchScreen(
+                        store: widget.store,
+                        api: widget.api,
+                        selectOnly: true,
+                      ),
+                    ),
+                  );
+                  if (choiceContext.mounted && found != null)
+                    Navigator.pop(choiceContext, found);
+                },
+              ),
+              for (final c in draft.candidates)
+                PrintOption(
+                  card: c,
+                  onSelect: () => Navigator.pop(choiceContext, c),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    ScanTelemetry.emit('review_choice_return', {
+      'draft_id': draft.id,
+      'print_id': card?.id,
+    });
+    if (card != null && mounted)
+      await _edit(draft, () {
+        draft.selected = card;
+        if (!draft.candidates.any((c) => c.id == card.id))
+          draft.candidates.add(card);
+        draft.etched = false;
+        draft.language = card.language;
+        draft.inferred = false;
+        draft.needsPrintCheck = false;
+      });
+  }
+
+  Future<void> _remove(ScanDraft draft) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Remover esta leitura?'),
+        content: const Text('Ela não será adicionada à coleção.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.store.removeScanDraft(draft.id);
+      ScanTelemetry.emit('review_removed', {'draft_id': draft.id});
+      if (mounted)
+        setState(() {
+          _drafts.remove(draft);
+          _selected.remove(draft.id);
+        });
+    } catch (_) {
+      if (mounted) showError(context, 'Não foi possível remover.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _batch() async {
+    String? language;
+    CardCondition? condition;
+    CardFinish? finish;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (_, update) => AlertDialog(
+          title: Text('Editar ${_selected.length} leituras'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: language,
+                  decoration: const InputDecoration(labelText: 'Idioma'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Manter idioma'),
+                    ),
+                    for (final code in [
+                      'und',
+                      'en',
+                      'pt',
+                      'es',
+                      'fr',
+                      'de',
+                      'it',
+                      'ja',
+                      'ko',
+                      'ru',
+                      'zhs',
+                      'zht',
+                    ])
+                      DropdownMenuItem(
+                        value: code,
+                        child: Text(languageLabel(code)),
+                      ),
+                  ],
+                  onChanged: (v) => update(() => language = v),
+                ),
+                DropdownButtonFormField<CardCondition>(
+                  initialValue: condition,
+                  decoration: const InputDecoration(labelText: 'Condição'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Manter condição'),
+                    ),
+                    for (final v in CardCondition.values)
+                      DropdownMenuItem(
+                        value: v,
+                        child: Text(conditionLabel(v)),
+                      ),
+                  ],
+                  onChanged: (v) => update(() => condition = v),
+                ),
+                DropdownButtonFormField<CardFinish>(
+                  initialValue: finish,
+                  decoration: const InputDecoration(labelText: 'Acabamento'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Manter acabamento'),
+                    ),
+                    for (final v in CardFinish.values)
+                      DropdownMenuItem(value: v, child: Text(finishLabel(v))),
+                  ],
+                  onChanged: (v) => update(() => finish = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Aplicar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (yes != true || !mounted) return;
+    final changes = _drafts
+        .where((d) => _selected.contains(d.id))
+        .map((d) => ScanDraft.fromRow(d.toRow()))
+        .toList();
+    if (finish != null &&
+        changes.any(
+          (d) =>
+              d.selected == null ||
+              !d.selected!.finishes.contains(finish!.name),
+        )) {
+      showError(
+        context,
+        'O acabamento não é compatível com todas as impressões selecionadas. Nada foi alterado.',
+      );
+      return;
+    }
+    if (language != null &&
+        language != 'und' &&
+        changes.any(
+          (d) => d.selected != null && d.selected!.language != language,
+        )) {
+      showError(
+        context,
+        'O idioma não corresponde a todas as impressões selecionadas. Escolha a impressão nesse idioma antes de aplicar. Nada foi alterado.',
+      );
+      return;
+    }
+    for (final d in changes) {
+      if (language != null) d.language = language!;
+      if (condition != null) d.condition = condition!;
+      if (finish != null) {
+        d.foil = finish != CardFinish.nonfoil;
+        d.etched = finish == CardFinish.etched;
+      }
+    }
+    setState(() => _busy = true);
+    try {
+      await widget.store.saveScanDrafts(changes);
+      if (mounted)
+        setState(() {
+          for (final d in changes) {
+            final i = _drafts.indexWhere((old) => old.id == d.id);
+            if (i >= 0) _drafts[i] = d;
+          }
+        });
+    } catch (_) {
+      if (mounted)
+        showError(context, 'O lote não foi alterado. Tente novamente.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verifyPrints() async {
+    if (_busy) return;
+    final groups = <String, List<ScanDraft>>{};
+    for (final d in _drafts.where(
+      (d) => d.needsPrintCheck && d.selected != null,
+    )) {
+      (groups[d.selected!.id] ??= []).add(d);
+    }
+    setState(() {
+      _busy = true;
+      _checking = true;
+      _cancelChecks = false;
+    });
+    var done = 0;
+    try {
+      for (final group in groups.values) {
+        if (!mounted || _cancelChecks) return;
+        setState(
+          () => _checkStatus =
+              'Verificando ${++done}/${groups.length} impressões…',
+        );
+        final card = group.first.selected!;
+        final result = await widget.api.possibleReprints(card);
+        if (!mounted || _cancelChecks) return;
+        if (result.stale)
+          throw StateError('Dados vencidos. Confira manualmente a impressão.');
+        final alternatives = result.value
+            .where((c) => c.id != card.id && c.oracleId == card.oracleId)
+            .toList();
+        final updated = group.map((d) => ScanDraft.fromRow(d.toRow())).toList();
+        for (final d in updated) {
+          for (final alternative in alternatives) {
+            if (!d.candidates.any((c) => c.id == alternative.id))
+              d.candidates.add(alternative);
+          }
+          d.needsPrintCheck = false;
+          if (alternatives.isNotEmpty) {
+            d.selected = null;
+            d.inferred = true;
+          }
+        }
+        await widget.store.saveScanDrafts(updated);
+        if (!mounted) return;
+        setState(() {
+          for (final d in updated) {
+            final i = _drafts.indexWhere((old) => old.id == d.id);
+            if (i >= 0) _drafts[i] = d;
+          }
+        });
+      }
+    } catch (_) {
+      if (mounted)
+        showError(
+          context,
+          'Verificação indisponível. As leituras estão guardadas; confira a impressão manualmente.',
+        );
+    } finally {
+      if (mounted)
+        setState(() {
+          _busy = false;
+          _checking = false;
+          _checkStatus = "";
+        });
+    }
+  }
+
+  Future<void> _save() async {
+    if (_busy || _drafts.isEmpty || _drafts.any((d) => !d.ready)) return;
+    setState(() => _busy = true);
+    try {
+      final destination = await chooseCollection(context, widget.store);
+      if (destination == null || !mounted) return;
+      final count = await widget.store.commitScanDrafts(
+        collectionId: destination.id,
+      );
+      for (final draft in _drafts) {
+        ScanTelemetry.emit('collection_committed', {
+          'draft_id': draft.id,
+          'print_id': draft.selected?.id,
+          'collection_id': destination.id,
+        });
+      }
+      ScanTelemetry.emit('review_commit_done', {'count': count});
+      OfficialImages.prefetch(_drafts.map((d) => d.selected?.thumbnailUri));
+      if (mounted) Navigator.pop(context, count);
+    } catch (_) {
+      if (mounted)
+        showError(
+          context,
+          'Não foi possível salvar o lote. As leituras continuam guardadas.',
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = _drafts.where((d) => !d.ready).length;
+    final checks = _drafts.where((d) => d.needsPrintCheck).length;
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Revisar sessão')),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                '${_drafts.length} leituras · $pending pendentes de revisão',
+              ),
+            ),
+            if (checks > 0)
+              TextButton(
+                onPressed: _busy ? null : _verifyPrints,
+                child: Text('Verificar reimpressões ($checks)'),
+              ),
+            if (_checking) ...[
+              Text(_checkStatus),
+              TextButton(
+                onPressed: () => setState(() => _cancelChecks = true),
+                child: const Text('Cancelar verificação'),
+              ),
+            ],
+            if (_selected.isNotEmpty)
+              TextButton(
+                onPressed: _busy ? null : _batch,
+                child: Text('Editar ${_selected.length} selecionadas'),
+              ),
+            if (_busy) const LinearProgressIndicator(),
+            Expanded(
+              child: ListView.builder(
+                itemCount: _drafts.length,
+                itemBuilder: (_, i) {
+                  final d = _drafts[i];
+                  final card =
+                      d.selected ??
+                      (d.candidates.isEmpty ? null : d.candidates.first);
+                  return Card(
+                    key: ValueKey(d.id),
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Checkbox(
+                                value: _selected.contains(d.id),
+                                onChanged: _busy
+                                    ? null
+                                    : (v) => setState(() {
+                                        if (v == true)
+                                          _selected.add(d.id);
+                                        else
+                                          _selected.remove(d.id);
+                                      }),
+                              ),
+                              if (d.photo != null)
+                                Image.memory(
+                                  d.photo!,
+                                  width: 56,
+                                  errorBuilder: (_, __, ___) =>
+                                      const Icon(Icons.broken_image),
+                                ),
+                              if (card != null) ...[
+                                const SizedBox(width: 8),
+                                CardPicture(card.thumbnailUri, width: 64),
+                              ],
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${i + 1}. ${card?.displayName ?? 'Foto não resolvida'}',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleMedium,
+                                    ),
+                                    Text(
+                                      d.selected == null
+                                          ? 'Edição pendente · ${d.candidates.length} possibilidades'
+                                          : '${card!.setName}\n${card.setCode.toUpperCase()} · #${card.collectorNumber}',
+                                    ),
+                                    if (d.needsPrintCheck)
+                                      const Text(
+                                        'Verificação de reimpressões pendente; confira antes de confirmar o lote.',
+                                      ),
+                                    if (d.inferred && d.selected != null)
+                                      const Text(
+                                        'Escolha a edição para confirmar esta impressão sugerida.',
+                                      ),
+                                    Text(
+                                      '${languageLabel(d.language)} · ${conditionLabel(d.condition)}',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          Wrap(
+                            children: [
+                              TextButton(
+                                onPressed: _busy ? null : () => _choose(d),
+                                child: Text(
+                                  d.selected == null || d.inferred
+                                      ? 'Escolher edição'
+                                      : 'Alterar edição',
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Remover leitura',
+                                onPressed: _busy ? null : () => _remove(d),
+                                icon: const Icon(Icons.delete_outline),
+                              ),
+                            ],
+                          ),
+                          if (card != null)
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Foil'),
+                              value: d.foil,
+                              onChanged: _busy
+                                  ? null
+                                  : (v) => _edit(d, () {
+                                      d.foil = v!;
+                                      d.etched =
+                                          d.foil &&
+                                          !card.finishes.contains('foil') &&
+                                          card.finishes.contains('etched');
+                                    }),
+                            ),
+                          if (d.foil &&
+                              card != null &&
+                              card.finishes.contains('etched'))
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Etched foil'),
+                              value: d.etched,
+                              onChanged:
+                                  _busy || !card.finishes.contains('foil')
+                                  ? null
+                                  : (v) => _edit(d, () => d.etched = v!),
+                            ),
+                          if (d.selected != null && !d.finishValid)
+                            const Text(
+                              'Acabamento indisponível nesta edição. Confira Foil ou altere a edição.',
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _busy || pending > 0 || _drafts.isEmpty
+                        ? null
+                        : _save,
+                    child: Text(
+                      _busy
+                          ? 'Salvando…'
+                          : 'Confirmar e adicionar ${_drafts.length} cartas',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

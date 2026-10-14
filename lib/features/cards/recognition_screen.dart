@@ -1,0 +1,91 @@
+import 'package:flutter/material.dart';
+
+import '../../data/collection_store.dart';
+import '../../data/scryfall_client.dart';
+import '../../domain/collection_card.dart';
+import '../../recognition/print_resolver.dart';
+import '../shared/card_widgets.dart';
+import 'confirmation_screen.dart';
+import 'search_screen.dart';
+
+class RecognitionScreen extends StatelessWidget {
+  const RecognitionScreen({
+    super.key,
+    required this.recognition,
+    required this.store,
+    required this.api,
+    this.initialFinish,
+    this.onAdded,
+  });
+  final Recognition recognition;
+  final CollectionStore store;
+  final ScryfallClient api;
+  final CardFinish? initialFinish;
+  final ValueChanged<int>? onAdded;
+
+  Future<void> _select(BuildContext context, PrintCandidate candidate) async {
+    final saved = await Navigator.push<CollectionCard>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ConfirmationScreen(
+          card: candidate.card,
+          store: store,
+          stale: recognition.stale,
+          confidence: candidate.confidence,
+          initialFinish: initialFinish,
+          onAdded: onAdded,
+          recognitionNote: '${candidate.reason}\n${recognition.warning ?? ''}',
+          incorrectBuilder: (_) =>
+              SearchScreen(store: store, api: api, onAdded: onAdded),
+        ),
+      ),
+    );
+    if (context.mounted && saved != null) Navigator.pop(context, saved);
+  }
+
+  Future<void> _manual(BuildContext context) async {
+    final saved = await Navigator.push<CollectionCard>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SearchScreen(store: store, api: api, onAdded: onAdded),
+      ),
+    );
+    if (context.mounted && saved != null) Navigator.pop(context, saved);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Escolher impressão')),
+    body: ListView(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                recognition.warning ?? 'Encontramos mais de uma possibilidade.',
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Confira edição, número, idioma e variante. A confiança é uma estimativa interna.',
+              ),
+              if (recognition.stale) const Text('Resultados de cache vencido.'),
+              TextButton(
+                onPressed: () => _manual(context),
+                child: const Text('Pesquisar manualmente'),
+              ),
+            ],
+          ),
+        ),
+        for (final candidate in recognition.candidates)
+          PrintOption(
+            card: candidate.card,
+            onSelect: () => _select(context, candidate),
+            note:
+                'Confiança estimada: ${(candidate.confidence * 100).round()}%',
+          ),
+      ],
+    ),
+  );
+}

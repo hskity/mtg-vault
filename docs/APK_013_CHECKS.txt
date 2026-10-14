@@ -1,0 +1,12 @@
+0.1.13+14, versionCode 2014, br.com.henrique.mtg_vault, ARM64 exclusivo, min24/target36.
+117 testes completos aprovados; 24 testes específicos aprovados (incluídos na suíte); análise sem issues.
+APK: 33167311 bytes; SHA256 f3bd13b5007dc2592033b2b0a2fdfcb75586ceefd4d3955bec8cdfe181fff28c.
+Assinatura v2 válida, certificado SHA256 298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397; chave idêntica à base 0.1.12.
+Schema SQLite v5 e pubspec.lock preservados. Sem migração de dados/alteração de coleção já confirmada.
+Empate não é decidido por preço/tratamento; inferência exige escolha explícita antes de commit.
+Falha de escolha gravada mantém bloqueio; lote bloqueado não salva parcialmente; reabertura SQLite preserva inferência.
++1 mantém flags, não confirma inferências. Reset/pausa/saída/duplicação/tela acordada passaram nos testes.
+OCR/perfis/gates/cliente Scryfall/cache de imagens/ponte Android preservados byte a byte.
+Plugins câmera/SQLite/OCR e registradores ML Kit presentes no DEX; canal screen_awake preservado.
+Sem teste físico de câmera/latência/precisão no S22; dispositivos em devices_013.log.
+Esta correção não comprova ganho de velocidade. Imagens local/servidor avaliadas em documento separado; arquitetura visual não modificada.
