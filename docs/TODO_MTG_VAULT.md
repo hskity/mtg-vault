@@ -1,5 +1,8 @@
 # Próxima alteração do MTG Vault
 
+**Estado atual0.1.17:** implementação do detector estrutural, câmera/OCR em memória, catálogo compacto, índice visual e OCR dirigido concluída para validação. Pacote inicial20identidades/59impressões/70referências; importação verificada e kitCasaOS preparado. Validação física, expansão de cobertura e implantação do serviço no servidor permanecem abertas. Consulte [ENTREGA_017.md](ENTREGA_017.md). O texto abaixo preserva a sequência histórica; não usar estados anteriores como situação atual.
+
+
 **Estado atual após0.1.15:** pendências/motivos/ações/filtro, preview, ENautomático, faces/aliases, prova deunicidade eotimização do rodapé implementados e testados emLinux. Casos físicos e desempenhoS22aguardam reteste. Catálogo compacto/busca visual antesOCR/distribuição continuam pendentes. Histórico das solicitações abaixo preservado.
 
 Solicitação do usuário em14/10/2026 após20apresentações na0.1.12. Não alterar oAPK014 entregue durante a comparação física.

@@ -10,6 +10,7 @@ import 'frame_quality.dart';
 import 'evidence.dart';
 import 'ocr_preprocessing.dart';
 import 'scan_telemetry.dart';
+import 'memory_capture.dart';
 
 class OcrLine {
   const OcrLine(this.text, this.top, this.left);
@@ -111,6 +112,8 @@ class OcrService {
   TextRecognizer? _recognizer;
   Completer<void>? _active;
   bool _closed = false;
+  bool get supportsMemoryFrames => !kIsWeb && Platform.isAndroid;
+  final memoryBridge = MemoryImageBridge();
 
   Future<OcrReading> read(Map<String, Object> photoInput) async {
     if (_closed) throw StateError('OCR encerrado.');
@@ -118,7 +121,9 @@ class OcrService {
     final active = Completer<void>();
     _active = active;
     try {
-      return await _read(photoInput);
+      return photoInput.containsKey('planes')
+          ? await _readMemory(photoInput)
+          : await _read(photoInput);
     } finally {
       _active = null;
       active.complete();
@@ -130,6 +135,100 @@ class OcrService {
     await _active?.future;
     await _recognizer?.close();
     _recognizer = null;
+  }
+
+  Future<OcrReading> _readMemory(Map<String, Object> input) async {
+    final trace = input['trace'] as ScanAttemptTrace?;
+    void checkDeadline() {
+      if (_closed ||
+          (input['deadlineUtcMs'] != null &&
+              DateTime.now().millisecondsSinceEpoch >
+                  (input['deadlineUtcMs'] as int)))
+        throw StateError('Leitura encerrada ou vencida.');
+    }
+
+    checkDeadline();
+    trace?.mark('prepare_start');
+    final request = Map<String, Object>.of(input)
+      ..remove('trace')
+      ..remove('onPrepared');
+    final details = await memoryBridge.prepare(request);
+    final handle = details['handle'] as int;
+    try {
+      checkDeadline();
+      trace?.mark('prepare_done', {
+        'width': details['width'],
+        'height': details['height'],
+        'native_prepare_ms': details['prepare_ms'],
+      });
+      final quality = FrameSample(details['luma'] as Uint8List, 96, 136);
+      final thumb = details['thumbnail'] as Uint8List;
+      final hook = input['onPrepared'] as MemoryPrepared?;
+      final plan = hook == null
+          ? const MemoryReadPlan()
+          : await hook(quality, thumb);
+      checkDeadline();
+      Future<OcrReading> region(String region) async {
+        trace?.mark(
+          region == 'footer' ? 'footer_native_start' : 'native_ocr_start',
+          {'region': region},
+        );
+        final result = await memoryBridge.recognize(handle, region);
+        checkDeadline();
+        trace?.mark(
+          region == 'footer' ? 'footer_native_done' : 'native_ocr_done',
+          {'region': region, 'native_ms': result['native_ms']},
+        );
+        return OcrReading(
+          result['text'] as String,
+          [
+            for (final raw in result['lines'] as List)
+              OcrLine(
+                raw['text'] as String,
+                (raw['top'] as num).toDouble(),
+                (raw['left'] as num).toDouble(),
+              ),
+          ],
+          photo: thumb,
+          thumbnail: thumb,
+          quality: quality,
+        );
+      }
+
+      var reading = await region(plan.titleNames.isEmpty ? 'full' : 'title');
+      var evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
+      final agrees =
+          evidence.name != null &&
+          plan.titleNames.any(
+            (n) => canonicalName(n) == canonicalName(evidence.name!),
+          );
+      if (plan.titleNames.isNotEmpty && !agrees) {
+        trace?.mark('targeted_title_fallback');
+        reading = await region('full');
+        evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
+      }
+      if (input['enhanceFooter'] != false &&
+          !(plan.singleVerifiedPrint && agrees) &&
+          (evidence.number == null ||
+              evidence.setCode == null ||
+              evidence.numberCorrected ||
+              evidence.conflicting)) {
+        trace?.mark('footer_retry_start');
+        final footer = await region('footer');
+        reading = OcrReading(
+          '${reading.text}\n${footer.text}',
+          [...reading.lines, ...footer.lines]
+            ..sort((a, b) => a.top.compareTo(b.top)),
+          photo: thumb,
+          thumbnail: thumb,
+          quality: quality,
+        );
+        trace?.mark('footer_retry_done');
+      }
+      return reading;
+    } finally {
+      await memoryBridge.release(handle);
+    }
   }
 
   Future<OcrReading> _read(Map<String, Object> photoInput) async {

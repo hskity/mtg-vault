@@ -7,6 +7,8 @@ class QuickScanGate {
   FrameSample? _skippedReference;
   Duration? _blankSince, _lastFrame, _lastProbe;
   Duration? _changedSince, _cardChangedSince;
+  double structureDelta = 0;
+  String waitReason = 'initial';
   bool _removed = false;
   bool _skipped = false;
   bool _changedCard = false;
@@ -23,10 +25,16 @@ class QuickScanGate {
   }
 
   void observe(FrameSample sample, Duration now) {
+    final structural = _reference == null
+        ? 0.0
+        : sample.structuralDifference(_reference!);
+    structureDelta = structural;
     if (_skipped) {
       _skippedReference ??= sample;
       final reference = _skippedReference;
-      if (reference != null && sample.handheldDifference(reference) > 26) {
+      if (reference != null &&
+          (sample.handheldDifference(reference) > 26 ||
+              sample.structuralDifference(reference) > 18)) {
         _changedSince ??= now;
         if (now - _changedSince! >= const Duration(milliseconds: 320)) {
           _skipped = false;
@@ -46,9 +54,10 @@ class QuickScanGate {
     }
     if (sample.brightness > 20 &&
         sample.brightness < 245 &&
-        sample.handheldDifference(_reference!) > 26) {
+        (sample.handheldDifference(_reference!) > 26 || structural > 18)) {
       _cardChangedSince ??= now;
-      if (now - _cardChangedSince! >= const Duration(milliseconds: 320)) {
+      if (now - _cardChangedSince! >=
+          Duration(milliseconds: structural > 18 ? 160 : 320)) {
         _changedCard = true;
       }
     } else {
@@ -73,15 +82,34 @@ class QuickScanGate {
   }
 
   bool shouldRead(FrameSample? sample, Duration now) {
-    if (_skipped) return false;
-    if (_lastProbe != null &&
-        now - _lastProbe! < const Duration(milliseconds: 900))
+    if (_skipped) {
+      waitReason = 'skipped_waiting_change';
       return false;
-    if (_identities.isEmpty || _removed || _reference == null || sample == null)
+    }
+    final structuralChange = _changedCard && structureDelta > 18;
+    if (_lastProbe != null &&
+        now - _lastProbe! <
+            Duration(milliseconds: structuralChange ? 240 : 900)) {
+      waitReason = 'processing_cooldown';
+      return false;
+    }
+    if (_identities.isEmpty ||
+        _removed ||
+        _reference == null ||
+        sample == null) {
+      waitReason = _removed ? 'new_entry' : 'initial';
       return true;
-    return sample.handheldDifference(_reference!) > 14 ||
-        _lastProbe == null ||
-        now - _lastProbe! >= const Duration(seconds: 3);
+    }
+    if (_changedCard ||
+        sample.structuralDifference(_reference!) > 18 ||
+        sample.handheldDifference(_reference!) > 14) {
+      waitReason = 'visual_change';
+      return true;
+    }
+    final probe =
+        _lastProbe == null || now - _lastProbe! >= const Duration(seconds: 3);
+    waitReason = probe ? 'safety_probe' : 'same_structure';
+    return probe;
   }
 
   void probed(Duration now) => _lastProbe = now;

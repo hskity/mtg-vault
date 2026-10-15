@@ -1,7 +1,7 @@
 name: mtg_vault
 description: Catalogação de impressões de Magic The Gathering.
 publish_to: none
-version: 0.1.16+17
+version: 0.1.17+18
 environment:
   sdk: '>=3.12.0 <4.0.0'
   flutter: '>=3.44.0'
@@ -14,6 +14,7 @@ dependencies:
   camera: ^0.12.1
   google_mlkit_text_recognition: ^0.17.1
   image: ^4.5.4
+  crypto: ^3.0.7
 dev_dependencies:
   camera_platform_interface: ^2.14.0
   sqflite_common_ffi: ^2.3.6
@@ -21,3 +22,5 @@ dev_dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    - assets/catalogs/starter_017.json

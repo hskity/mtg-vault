@@ -1,5 +1,8 @@
 import '../../data/official_images.dart';
 import '../../data/edition_library.dart';
+import '../../data/local_catalog.dart';
+import '../../recognition/memory_capture.dart';
+import 'catalog_screen.dart';
 import '../../data/api_cache.dart';
 import '../../recognition/screen_awake.dart';
 import '../../recognition/scan_profile.dart';
@@ -78,6 +81,15 @@ class _ScannerScreenState extends State<ScannerScreen>
   ScanProfile _profile = ScanProfile.balanced;
   Uint8List? _pendingPhoto;
   bool _visualExperiment = false;
+  bool _memoryFrames = true, _catalogEnabled = true, _memoryFaulted = false;
+  bool _photoFallback = false;
+  CameraFrame? _latestFrame;
+  late final _catalog = LocalCatalog(widget.store);
+  bool get _useMemory =>
+      _memoryFrames && !_memoryFaulted && _ocr.supportsMemoryFrames;
+  String? _lastGateReason;
+  Duration _lastGateTrace = Duration.zero;
+
   late final _visual = VisualExperiment(widget.store);
   int _sessionPhotoBytes = 0, _sessionCandidates = 0, _unresolvedCount = 0;
   void _measureSession() {
@@ -170,6 +182,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           );
         await _library.load();
         await _visual.load(_library);
+        await _catalog.load();
       } catch (_) {
         /* Optional local metadata. */
       }
@@ -280,7 +293,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       return;
     }
     OfficialImages.prefetch([draft.selected?.thumbnailUri]);
-    _gate.accept(identity, _latestSample);
+    _gate.accept(identity, reading?.quality ?? _latestSample);
     if (trace != null) {
       trace.kept = true;
       trace.outcome = 'draft_kept';
@@ -624,6 +637,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     _quality.reset();
     final old = _camera;
     _camera = null;
+    _latestFrame = null;
     if (old != null) await old.dispose();
   }
 
@@ -634,6 +648,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     _quality.reset();
     final old = _camera;
     _camera = null;
+    _latestFrame = null;
     if (old != null) await old.dispose();
     if (!mounted || !_foreground || generation != _generation) return;
     CameraController? controller;
@@ -666,7 +681,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _focusGuide();
       });
-      _timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
         if (!_busy &&
             !_userPaused &&
             !_routePaused &&
@@ -690,6 +705,7 @@ class _ScannerScreenState extends State<ScannerScreen>
             _automatic &&
             _clock.elapsed >= _retryAfter &&
             _sessionReady &&
+            (!_useMemory || _hadCard) &&
             (!widget.quick ||
                 _gate.shouldRead(_latestSample, _clock.elapsed)) &&
             _monitoring &&
@@ -733,21 +749,23 @@ class _ScannerScreenState extends State<ScannerScreen>
         !_foreground ||
         _routePaused)
       return;
-    _quality.reset();
-    _lastSample = _clock.elapsed;
+    if (!_useMemory || !camera.value.isStreamingImages) {
+      _quality.reset();
+      _lastSample = _clock.elapsed;
+    }
     trace?.mark('stream_resume_start');
     try {
       if (!camera.value.isStreamingImages) {
         await camera.startImageStream((image) {
           if (!mounted ||
-              _busy ||
+              (_busy && !_useMemory) ||
               _userPaused ||
               _routePaused ||
               !_foreground ||
               generation != _generation)
             return;
           final now = _clock.elapsed;
-          if (now - _lastSample < const Duration(milliseconds: 160)) return;
+          if (now - _lastSample < const Duration(milliseconds: 100)) return;
           _lastSample = now;
           final viewport = _viewport;
           final guide = _guide;
@@ -777,17 +795,35 @@ class _ScannerScreenState extends State<ScannerScreen>
             _hadCard = hasCard;
             _streamRecoveries = 0;
             _latestSample = sample;
+            if (_useMemory) _latestFrame = CameraFrame(image, rotation, now);
+
             if (widget.quick) {
               final wasWaiting = _gate.waitingForChange;
               final wasChanged = _gate.changedCard;
               _gate.observe(sample, now);
+              if (ScanTelemetry.enabled &&
+                  now - _lastGateTrace >= const Duration(seconds: 1)) {
+                _gate.shouldRead(sample, now);
+                if (_lastGateReason != _gate.waitReason) {
+                  _lastGateReason = _gate.waitReason;
+                  _lastGateTrace = now;
+                  _traceEvent('gate_state', {
+                    'reason': _gate.waitReason,
+                    'structure_delta': _gate.structureDelta,
+                    'changed': _gate.changedCard,
+                  });
+                }
+              }
+
               if (wasWaiting && !_gate.waitingForChange) _failedAttempts = 0;
               if (ScanTelemetry.enabled &&
                   hasCard &&
                   !wasChanged &&
                   _gate.changedCard) {
                 _traceGuideEstimate = now;
-                _traceEntryKind = 'changed_luminance_heuristic';
+                _traceEntryKind = _gate.structureDelta > 18
+                    ? 'changed_structure_heuristic'
+                    : 'changed_luminance_heuristic';
                 _traceEvent('guide_entry_estimate', {'kind': _traceEntryKind});
               }
             }
@@ -975,9 +1011,20 @@ class _ScannerScreenState extends State<ScannerScreen>
       previousMs = total;
     }
 
+    final frame = _latestFrame;
+    final memory =
+        automatic &&
+        _useMemory &&
+        !_photoFallback &&
+        frame != null &&
+        frame.usable &&
+        _clock.elapsed - frame.at <= const Duration(milliseconds: 400);
+    _photoFallback = false;
+    var usedMemory = false;
+    var localVisual = <CardPrint>[];
     setState(() {
       _busy = true;
-      _monitoring = false;
+      if (!memory) _monitoring = false;
       _nextPrompt = false;
       _status = 'Capturando imagem…';
     });
@@ -985,43 +1032,116 @@ class _ScannerScreenState extends State<ScannerScreen>
     File? original;
     if (widget.quick) _gate.probed(_clock.elapsed);
     try {
-      // Pausa o stream antes da foto para evitar conflito de use cases CameraX.
-      if (camera.value.isStreamingImages) {
-        trace?.mark('stream_stop_start');
-        await camera.stopImageStream().timeout(const Duration(seconds: 8));
-        trace?.mark('stream_stop_done');
+      Future<OcrReading> readPhoto() async {
+        if (camera.value.isStreamingImages) {
+          trace?.mark('stream_stop_start');
+          await camera.stopImageStream().timeout(const Duration(seconds: 8));
+          _monitoring = false;
+          trace?.mark('stream_stop_done');
+        }
+        if (!current()) throw const ResolutionSuperseded();
+        trace?.mark('photo_start');
+        final capture = await camera.takePicture().timeout(
+          const Duration(seconds: 8),
+        );
+        trace?.mark('photo_done');
+        original = File(capture.path);
+        if (!current()) throw const ResolutionSuperseded();
+        trace?.mark('photo_read_start');
+        final bytes = await original!.readAsBytes();
+        trace?.mark('photo_read_done', {'bytes': bytes.length});
+        trace?.mark('ocr_start', {'capture_source': 'photo'});
+        return _ocr
+            .read({
+              'bytes': bytes,
+              'viewportWidth': viewport.width,
+              'viewportHeight': viewport.height,
+              'left': guide.left,
+              'top': guide.top,
+              'width': guide.width,
+              'height': guide.height,
+              'enhanceFooter': _profile.enhanceFooter,
+              'maxOcrWidth': _profile.maxOcrWidth,
+              if (trace != null) 'trace': trace,
+              'deadlineUtcMs': DateTime.now()
+                  .add(const Duration(seconds: 10))
+                  .millisecondsSinceEpoch,
+            })
+            .timeout(const Duration(seconds: 10));
       }
-      if (!current()) return;
-      trace?.mark('photo_start');
-      final capture = await camera.takePicture().timeout(
-        const Duration(seconds: 8),
-      );
-      mark('capture');
-      trace?.mark('photo_done');
-      original = File(capture.path);
-      if (!current()) return;
-      setState(() => _status = 'Lendo texto da carta…');
-      trace?.mark('photo_read_start');
-      final photoBytes = await original.readAsBytes();
-      trace?.mark('photo_read_done', {'bytes': photoBytes.length});
-      trace?.mark('ocr_start');
-      final reading = await _ocr
-          .read({
-            'bytes': photoBytes,
-            'viewportWidth': viewport.width,
-            'viewportHeight': viewport.height,
-            'left': guide.left,
-            'top': guide.top,
-            'width': guide.width,
-            'height': guide.height,
-            'enhanceFooter': _profile.enhanceFooter,
-            'maxOcrWidth': _profile.maxOcrWidth,
-            if (trace != null) 'trace': trace,
-            'deadlineUtcMs': DateTime.now()
-                .add(const Duration(seconds: 10))
-                .millisecondsSinceEpoch,
-          })
-          .timeout(const Duration(seconds: 10));
+
+      OcrReading reading;
+      if (memory) {
+        try {
+          trace?.mark('ocr_start', {'capture_source': 'stream'});
+          reading = await _ocr
+              .read(
+                frame.input({
+                  'viewportWidth': viewport.width,
+                  'viewportHeight': viewport.height,
+                  'left': guide.left,
+                  'top': guide.top,
+                  'width': guide.width,
+                  'height': guide.height,
+                  'enhanceFooter': _profile.enhanceFooter,
+                  'maxOcrWidth': _profile.maxOcrWidth,
+                  if (trace != null) 'trace': trace,
+                  'deadlineUtcMs': DateTime.now()
+                      .add(const Duration(seconds: 10))
+                      .millisecondsSinceEpoch,
+                  'onPrepared': (FrameSample quality, Uint8List thumb) async {
+                    if (!current()) throw const ResolutionSuperseded();
+                    trace?.mark('local_visual_start', {
+                      'catalog_version': _catalog.version,
+                    });
+                    final match = _catalogEnabled
+                        ? _catalog.match(quality)
+                        : const CatalogVisualMatch([], 255);
+                    localVisual = match.cards;
+                    trace?.mark('local_visual_done', {
+                      'count': localVisual.length,
+                      'distance': match.distance,
+                    });
+                    final oracles = localVisual.map((c) => c.oracleId).toSet();
+                    final names = _catalog.namesFor(localVisual);
+                    final all = oracles.length == 1
+                        ? _catalog.cards.values
+                              .where((c) => c.oracleId == oracles.single)
+                              .toList()
+                        : <CardPrint>[];
+                    return MemoryReadPlan(
+                      titleNames: names,
+                      singleVerifiedPrint:
+                          _catalog.verified &&
+                          all.length == 1 &&
+                          _catalog.completeOracles.contains(
+                            all.single.oracleId,
+                          ),
+                    );
+                  },
+                }),
+              )
+              .timeout(const Duration(seconds: 10));
+          usedMemory = true;
+          if (reading.text.trim().isEmpty) {
+            trace?.mark('memory_photo_fallback', {'reason': 'empty_text'});
+            usedMemory = false;
+            reading = await readPhoto();
+          }
+        } on ResolutionSuperseded {
+          rethrow;
+        } catch (error) {
+          if (!current()) return;
+          trace?.mark('memory_photo_fallback', {
+            'reason': error.runtimeType.toString(),
+          });
+          _memoryFaulted = true;
+          usedMemory = false;
+          reading = await readPhoto();
+        }
+      } else {
+        reading = await readPhoto();
+      }
       mark('ocr');
       trace?.mark('ocr_done');
       if (!current()) return;
@@ -1081,7 +1201,9 @@ class _ScannerScreenState extends State<ScannerScreen>
       setState(() => _status = 'Buscando a impressão…');
       final resolutionTiming = Stopwatch()..start();
       trace?.mark('visual_start');
-      final visualCandidates =
+      if (localVisual.isEmpty && _catalogEnabled && reading.quality != null)
+        localVisual = _catalog.match(reading.quality!).cards;
+      final legacyCandidates =
           _visualExperiment && _visual.ready && reading.photo != null
           ? await _visual.shortlist(reading.photo!)
           : <CardPrint>[];
@@ -1096,7 +1218,8 @@ class _ScannerScreenState extends State<ScannerScreen>
                 current() && resolutionTiming.elapsed < _profile.deadline,
             profile: _profile,
             library: _library,
-            visualCandidates: visualCandidates,
+            catalog: _catalogEnabled ? _catalog : null,
+            visualCandidates: [...localVisual, ...legacyCandidates],
           )
           .timeout(_profile.deadline);
       mark('scryfall');
@@ -1106,6 +1229,8 @@ class _ScannerScreenState extends State<ScannerScreen>
         'exact_evidence': recognition.exactEvidence,
         'unique_print_verified': recognition.uniquePrintVerified,
         'standard_assumed': recognition.standardAssumed,
+        'catalog_version': _catalogEnabled ? _catalog.version : null,
+        'capture_source': usedMemory ? 'stream' : 'photo',
         'evidence_set': evidence.setCode,
         'evidence_number': evidence.number,
         'evidence_conflicting': evidence.conflicting,
@@ -1118,6 +1243,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (widget.quick) {
         if (recognition.candidates.isEmpty) {
           trace?.outcome = 'not_found';
+          if (usedMemory) _photoFallback = true;
           setState(
             () => _unresolved(
               'Carta não identificada. Guarde a foto para revisão ou tente novamente.',
@@ -1180,9 +1306,10 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (current()) {
         // A failed native OCR may not return its crop. Retain only a reduced
         // captured photo on this error path, before temporary-file cleanup.
-        if (widget.quick && _pendingPhoto == null && original != null) {
+        final photoFile = original;
+        if (widget.quick && _pendingPhoto == null && photoFile != null) {
           try {
-            final bytes = await original.readAsBytes();
+            final bytes = await photoFile.readAsBytes();
             if (bytes.length >= 16)
               _pendingPhoto = await compute(sessionThumbnail, bytes);
           } catch (_) {
@@ -1206,8 +1333,9 @@ class _ScannerScreenState extends State<ScannerScreen>
       }
     } finally {
       try {
-        if (original != null && await original.exists())
-          await original.delete();
+        final photoFile = original;
+        if (photoFile != null && await photoFile.exists())
+          await photoFile.delete();
       } catch (_) {
         // Limpeza de arquivo temporário não impede liberar os controles.
       }
@@ -1421,7 +1549,43 @@ class _ScannerScreenState extends State<ScannerScreen>
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       SwitchListTile(
-                        title: const Text('Experimento visual local'),
+                        title: const Text('Leitura contínua da câmera'),
+                        subtitle: const Text(
+                          'Usa a imagem ao vivo. Desative para comparar com a captura por foto.',
+                        ),
+                        value: _memoryFrames && !_memoryFaulted,
+                        onChanged: (v) => update(() {
+                          _memoryFrames = v;
+                          _memoryFaulted = false;
+                        }),
+                      ),
+                      SwitchListTile(
+                        title: const Text('Reconhecimento local'),
+                        subtitle: Text(
+                          _catalog.ready
+                              ? '${_catalog.identityCount} cartas · ${_catalog.cards.length} impressões · ${_catalog.fresh ? 'base recente' : 'atualização recomendada'}'
+                              : 'Base indisponível; busca online continua disponível',
+                        ),
+                        value: _catalogEnabled,
+                        onChanged: (v) => update(() => _catalogEnabled = v),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => CatalogScreen(
+                                catalog: _catalog,
+                                api: widget.api,
+                              ),
+                            ),
+                          );
+                          if (mounted) updateSheet(() {});
+                        },
+                        child: const Text('Catálogo e pacotes de referência'),
+                      ),
+                      SwitchListTile(
+                        title: const Text('Piloto visual anterior'),
                         subtitle: Text(
                           _visual.ready
                               ? '${_visual.signatures.length} referências; OCR decide a impressão'

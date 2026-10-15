@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/official_images.dart';
 import '../data/edition_library.dart';
+import '../data/local_catalog.dart';
 import 'scan_profile.dart';
 import 'standard_print_policy.dart';
 import '../data/scryfall_client.dart';
@@ -225,10 +226,41 @@ class PrintResolver {
   Future<Recognition> _resolvePractical(
     CardEvidence evidence,
     List<CardPrint> local,
-    void Function() checkCurrent,
-  ) async {
+    void Function() checkCurrent, {
+    LocalCatalog? catalog,
+  }) async {
     final name = evidence.name;
     if (name == null) return const Recognition([], requireReview: true);
+    final offline = catalog?.identity(name) ?? <CardPrint>[];
+    if (offline.isNotEmpty) {
+      if (!evidence.conflicting &&
+          !evidence.numberCorrected &&
+          evidence.setCode != null &&
+          evidence.number != null) {
+        final exact = offline
+            .where(
+              (c) =>
+                  c.setCode == evidence.setCode &&
+                  canonicalNumber(c.collectorNumber) == evidence.number,
+            )
+            .toList();
+        if (exact.length == 1)
+          return Recognition([
+            PrintCandidate(
+              exact.single,
+              .97,
+              'Nome, edição e número conferem no catálogo local completo.',
+            ),
+          ], exactEvidence: true);
+      }
+      return _defaultFromComplete(
+        offline,
+        evidence,
+        stale: false,
+        identityVerified: true,
+      );
+    }
+
     // A reliable footer outranks the default, including an explicitly read variant.
     if (!evidence.conflicting &&
         !evidence.numberCorrected &&
@@ -351,6 +383,7 @@ class PrintResolver {
     bool Function()? stillCurrent,
     ScanProfile? profile,
     EditionLibrary? library,
+    LocalCatalog? catalog,
     List<CardPrint> visualCandidates = const [],
   }) async {
     void checkCurrent() {
@@ -363,7 +396,7 @@ class PrintResolver {
     final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
     final local = library?.candidates(evidence) ?? <CardPrint>[];
     if (profile == ScanProfile.balanced || profile == ScanProfile.fast)
-      return _resolvePractical(evidence, local, checkCurrent);
+      return _resolvePractical(evidence, local, checkCurrent, catalog: catalog);
     if (local.isNotEmpty && !evidence.conflicting) {
       final complete =
           evidence.name != null &&

@@ -122,6 +122,45 @@ class FrameSample {
     return total / blocks;
   }
 
+  /// Brightness-invariant structure in the art/title, aligned for hand jitter.
+  /// A low-texture patch cannot establish a new physical card.
+  double structuralDifference(FrameSample other) {
+    if (width != other.width || height != other.height) return 100;
+    double region(double top, double bottom) {
+      final x0 = (width * .12).round(), x1 = (width * .88).round();
+      final y0 = (height * top).round(), y1 = (height * bottom).round();
+      var best = 100.0;
+      for (final dy in [-2, 0, 2]) {
+        for (final dx in [-2, 0, 2]) {
+          var n = 0, a = 0.0, b = 0.0, aa = 0.0, bb = 0.0, ab = 0.0;
+          for (var y = y0 + 3; y < y1 - 3; y += 2) {
+            for (var x = x0 + 3; x < x1 - 3; x += 2) {
+              final v = pixels[y * width + x].toDouble();
+              final u = other.pixels[(y + dy) * width + x + dx].toDouble();
+              n++;
+              a += v;
+              b += u;
+              aa += v * v;
+              bb += u * u;
+              ab += v * u;
+            }
+          }
+          if (n == 0) continue;
+          final va = aa - a * a / n, vb = bb - b * b / n;
+          if (va / n < 20 || vb / n < 20) continue;
+          final correlation = ((ab - a * b / n) / math.sqrt(va * vb)).clamp(
+            -1.0,
+            1.0,
+          );
+          best = math.min(best, (1 - correlation) * 50);
+        }
+      }
+      return best == 100 ? 0 : best;
+    }
+
+    return .78 * region(.17, .58) + .22 * region(.025, .145);
+  }
+
   String? problemFor(CaptureMode mode) {
     if (mode == CaptureMode.precision) return problem;
     if (brightness < 20)

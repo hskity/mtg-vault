@@ -1,5 +1,8 @@
 # Cronograma de velocidade do MTG Vault
 
+**Estado atual0.1.17:** implementação do detector estrutural, câmera/OCR em memória, catálogo compacto, índice visual e OCR dirigido concluída para validação. Pacote inicial20identidades/59impressões/70referências; importação verificada e kitCasaOS preparado. Validação física, expansão de cobertura e implantação do serviço no servidor permanecem abertas. Consulte [ENTREGA_017.md](ENTREGA_017.md). O texto abaixo preserva a sequência histórica; não usar estados anteriores como situação atual.
+
+
 Iniciado14/10/2026, horário de São Paulo. Estimativas são esforço de trabalho, não promessa de ganho nem agenda de execução em segundo plano. Etapas1–2 nesta execução; etapas seguintes começam quando suas dependências estiverem disponíveis. Preservar dados, assinatura e proteção de impressão/duplicação/cancelamento. Salvar checkpoint antes de testes longos/build/importações.
 
 | Etapa | Trabalho | Esforço estimado | Dependência / término |

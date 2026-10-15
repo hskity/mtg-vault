@@ -175,6 +175,7 @@ void main() {
         expect(tester.widget<SegmentedButton<CaptureMode>>(mode).selected, {
           CaptureMode.handheld,
         });
+        await tester.ensureVisible(find.text('Alta precisão'));
         await tester.tap(find.text('Alta precisão'));
         await tester.pump();
         expect(tester.widget<SegmentedButton<CaptureMode>>(mode).selected, {

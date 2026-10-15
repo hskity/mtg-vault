@@ -13,6 +13,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var scanProcessor: ScanImageProcessor? = null
     private var screenAwakeRequested = false
     private fun applyScreenAwake(enabled: Boolean) {
         if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -48,11 +49,16 @@ class MainActivity : FlutterActivity() {
         player.reloadStaticData()
         player.play()
     }
+    private var catalogResult: MethodChannel.Result? = null
     private var exportResult: MethodChannel.Result? = null
     private var exportBytes: ByteArray? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         volumeControlStream = AudioManager.STREAM_MUSIC
+        val processor = ScanImageProcessor(this)
+        scanProcessor = processor
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "br.com.henrique.mtg_vault/scan_image").setMethodCallHandler(processor)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "br.com.henrique.mtg_vault/screen_awake").setMethodCallHandler { call, result ->
             if (call.method != "setEnabled") { result.notImplemented() }
@@ -77,6 +83,16 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "br.com.henrique.mtg_vault/files").setMethodCallHandler { call, result ->
+            if (call.method == "openCatalog") {
+                if(catalogResult!=null) { result.error("busy","Importação em andamento",null); return@setMethodCallHandler }
+                catalogResult=result
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE); type="application/json"
+                    },716)
+                } catch(error:Exception) { catalogResult=null; result.error("unavailable","Seletor indisponível",null) }
+                return@setMethodCallHandler
+            }
             if (call.method != "saveCsv") { result.notImplemented(); return@setMethodCallHandler }
             if (exportResult != null) { result.error("busy", "Exportação em andamento", null); return@setMethodCallHandler }
             val bytes = call.argument<ByteArray>("bytes")
@@ -100,6 +116,28 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Android result API used by Flutter embedding")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if(requestCode==716) {
+            val callback=catalogResult ?: return
+            catalogResult=null
+            val uri=data?.data
+            if(resultCode!=Activity.RESULT_OK || uri==null) { callback.success(null);return }
+            Thread {
+                try {
+                    val stream=contentResolver.openInputStream(uri) ?: throw IllegalStateException("Arquivo indisponível")
+                    val output=java.io.ByteArrayOutputStream()
+                    stream.use {
+                        val buffer=ByteArray(65536)
+                        while(true) {
+                            val count=it.read(buffer); if(count<0) break
+                            if(output.size()+count>32*1024*1024) throw IllegalArgumentException("Pacote excede32MiB")
+                            output.write(buffer,0,count)
+                        }
+                    }
+                    runOnUiThread { callback.success(output.toByteArray()) }
+                } catch(error:Exception) { runOnUiThread { callback.error("import_failed",error.message,null) } }
+            }.start()
+            return
+        }
         if (requestCode != 715) return
         val result = exportResult ?: return
         val bytes = exportBytes
@@ -119,7 +157,9 @@ class MainActivity : FlutterActivity() {
     }
     override fun onDestroy() {
         screenAwakeRequested = false; applyScreenAwake(false)
+        scanProcessor?.close(); scanProcessor = null
         tone?.release(); tone = null
+        catalogResult?.error("cancelled","Importação interrompida",null);catalogResult=null
         exportResult?.error("cancelled", "Exportação interrompida", null)
         exportResult = null; exportBytes = null
         super.onDestroy()

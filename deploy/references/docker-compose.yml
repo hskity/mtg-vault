@@ -1,0 +1,37 @@
+name: mtg-references
+services:
+  mtg-references:
+    image: nginx:stable-alpine
+    container_name: mtg-references
+    restart: unless-stopped
+    ports:
+      - "192.168.15.4:8088:8080"
+    volumes:
+      - /DATA/AppData/mtg-references/public:/usr/share/nginx/html:ro
+      - /DATA/AppData/mtg-references/default.conf:/etc/nginx/conf.d/default.conf:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    mem_limit: 128m
+    x-casaos:
+      ports:
+        - container: "8080"
+          description:
+            en_us: Reference images and compact catalogs (LAN)
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: mtg-references
+  category: Utilities
+  port_map: "8088"
+  scheme: http
+  index: /
+  title:
+    en_us: MTG References
+    pt_br: MTG Referências
+  description:
+    en_us: Public reference images and compact MTG Vault catalogs on the local network.
+  developer: MTG Vault

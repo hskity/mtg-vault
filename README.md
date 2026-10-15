@@ -1,4 +1,4 @@
-# MTG Vault — Android 0.1.16
+# MTG Vault — Android 0.1.17
 
 Código do aplicativo MTG Vault, hospedado no repositório `card-scan`. O nome do repositório não altera o nome, a identificação ou os dados do aplicativo.
 
@@ -6,14 +6,15 @@ Scanner Rápido com câmera, OCR Latin do ML Kit, consulta Scryfall, revisão de
 
 ## Estado atual
 
-- **0.1.16+17**: Rápido e Equilibrado atribuem a impressão única após consulta completa ou priorizam a básica quando só a identidade está resolvida. Rodapé exato tem prioridade sobre o padrão; escolhas assumidas ficam visíveis e podem ser alteradas.
-- Ação **Aplicar impressão básica às pendentes** resolve rascunhos existentes sem apagar fotos, alterar acabamento ou sobrescrever escolhas manuais. Rigoroso mantém a revisão estrita.
-- OCR otimizado da0.1.15, inglês nas novas leituras, rede/cache da0.1.14 e tela acordada durante escaneamento permanecem.
-- Teste físico0.1.15: medianaOCR1,10s(n35),18leiturasguardadas e nenhuma pronta na captura. O usuário relatou ganho de velocidade, mas pendências de versão; [resultados e limites](docs/RESULTADO_TESTE_015.md).0.1.16 ainda requer reteste físico.
+- **0.1.17+18, pré-lançamento**: detector de troca compara estrutura da arte e título, com compensação de luz e pequenos deslocamentos. Câmera permanece ativa durante a leitura; apenas o quadro recente é analisado, sem fila de OCR. Foto continua como alternativa automática e pode ser escolhida nos ajustes.
+- Recorte/conversão nativos em memória evitam arquivo e JPEG no caminho de OCR. O catálogo visual sugere candidatos antes da leitura; título confirma identidade. Rodapé é aprofundado quando necessário, preservando distinção entre impressão básica assumida e impressão identificada.
+- Catálogo inicial de **20 identidades / 59 impressões físicas em inglês / 70 referências**,195759bytes. Cobertura explícita do lote observado, sem alegação de catálogo completo de Magic. Outros nomes seguem pelo OCR/busca online. Atualizações por arquivo, com SHA256, verificação oficial e substituição atômica.
+- Regras0.1.16 de impressão única/básica, pendências com motivos, inglês automático, controle de duplicação e tela acordada permanecem. A preferência pela básica não comprova a edição física.
+- Validações emLinux e referências públicas descritas na [entrega0.1.17](docs/ENTREGA_017.md). Ganho, aquecimento e acurácia no S22 ainda dependem do teste físico;20 emmenosde1min permanece meta.
 
-[Baixar APKs e fontes da0.1.16](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.16). Acesso pela rede do servidor, com autenticação no repositório privado. [Entrega](docs/ENTREGA_016.md), [plano](docs/PLANO_ACAO_MTG_VAULT.md), [cronograma](docs/CRONOGRAMA_MTG.md), [publicação obrigatória de versões](docs/PUBLICACAO_VERSOES.md).
+[Baixar APKs e fontes da0.1.17](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.17). Repositório privado, acessível na rede do servidor. [Plano de validação](docs/PROXIMOS_GANHOS_APOS_016.md), [cronograma](docs/CRONOGRAMA_MTG.md), [publicação de versões](docs/PUBLICACAO_VERSOES.md).
 
-O catálogo compacto e o motor visual antes de OCR continuam nas próximas entregas. Não foi demonstrado vazamento ou limite de16cartas. Documentos de versões anteriores são históricos.
+Para distribuir imagens/pacotes no mesmo servidor do Forgejo, veja o [kit CasaOS](deploy/references/README.md). O serviço está preparado; a implantação no host ainda precisa ser validada. Não foi demonstrado vazamento de memória nem limite de16cartas.
 
 ## Preparar Linux e compilar
 
@@ -43,4 +44,6 @@ Saída: `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`. APKs vão nos
 
 ## Escopo
 
-Não há servidor de reconhecimento, login obrigatório, upload automático de fotos ou publicação na Play Store. Catálogo local por edição e piloto visual opcional já existem; expansão do catálogo, quadro de vídeo e OCR direcionado seguem os resultados do cronograma. A base `sources/` do projeto ChatGPT é referência sincronizada e não integra esta raiz de aplicativo.
+Reconhecimento no aparelho, referências públicas preparadas no notebook/servidor e distribuídas por pacotes. Nenhum upload automático de fotos, API paga ou servidor de reconhecimento por imagem. O kit de hospedagem estático é independente do Forgejo. O catálogo visual atual usa descritores compactos; um modelo treinado/ORB e calibração física mais ampla não estão incluídos.
+
+A base `sources/` do projeto ChatGPT é referência sincronizada e não integra esta raiz de aplicativo. Documentos de versões anteriores são históricos.

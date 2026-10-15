@@ -34,7 +34,7 @@
       "id": 4,
       "name": "Consulta local indexada de maior cobertura",
       "estimated_effort": "0,5–2 dias de esforço",
-      "status": "condicional à medição",
+      "status": "Implementado0.1.17: pacote compacto e índice local limitados; cobertura inicial20identidades, reteste físico pendente",
       "dependency": "etapa3: rede/busca é custo relevante; orçamento de dados definido",
       "criteria": "Protótipo reversível, cobertura declarada, índices/atualização atômica, desconhecidas/reimpressões/idiomas não viram certeza; comparação real"
     },
@@ -42,7 +42,7 @@
       "id": 5,
       "name": "Experimento quadro de vídeo e OCR direcionado",
       "estimated_effort": "1–3 dias de esforço",
-      "status": "prioridadeconfirmadaporduascoletas: investigarrodapéextra antesquadro; referênciafísica/fotospendentes",
+      "status": "Implementado0.1.17: YUV/recorte/OCR nativos em memória, título/rodapé dirigidos, fallback foto; A/B físico pendente",
       "dependency": "etapa3: captura/preparo/OCR é custo relevante",
       "criteria": "A/B com fallback à foto/carta inteira; rodapé legível; latestframe; sem fila velha; precisão e sessões100+ preservadas"
     },
@@ -50,12 +50,12 @@
       "id": 6,
       "name": "Consolidar caminho vencedor",
       "estimated_effort": "0,5–1 dia após dados",
-      "status": "pendente",
+      "status": "APKs0.1.17 preparados para teste; escolher caminho definitivo após validação física",
       "dependency": "A/B suficiente e todas as proteções aprovadas",
       "criteria": "Escolher pelo ganho em cartas corretas/min e p95, incluindo revisão; gerar APK/fontes/checkpoint; servidor/motor visual só com justificativa e decisão externa quando necessária"
     }
   ],
-  "next_edit_request": "assumirEN semdetecçãoautomática deidioma;TODO_MTG_VAULT.md",
+  "next_edit_request": "Concluir A/B no S22 e implantação do kitCasaOS, ampliar cobertura e calibrar limiares conforme cartas físicas",
   "next_edit_requests": [
     "Assumir inglês (en) no scanner sem inferência automática de idioma.",
     "Assumir a impressão padrão quando houver uma única impressão comprovada para a carta identificada.",
@@ -64,15 +64,12 @@
   ],
   "active_action_plan": "PLANO_ACAO_MTG_VAULT.md",
   "active_action_plan_created_local_date": "2026-10-14",
-  "active_action_plan_status": "primeira entrega015implementada; retestefísico pendente",
+  "active_action_plan_status": "Implementações0.1.17 prontas e validadasLinux; validação física e implantação externa pendentes",
   "ordered_next_actions": [
-    "preservar014e fecharreferências/medição",
-    "pendências/preview/inglês/impressãoúnica/casosrelatados",
-    "splitinstrumentação eotimização rodapé",
-    "catálogolocalcompacto epacotes",
-    "pilotovisual local antesOCR",
-    "distribuiçãobase preparada",
-    "A/B20 e100+apósganhos; consolidarAPK/fontes"
+    "Reconectar S22 e instalar0.1.17diagnóstico sem limpar dados",
+    "Conferir20impressões físicas e comparar leitura contínua/local ligados e desligados",
+    "Implantar kitCasaOS em pasta dedicada e validarHTTP no servidor",
+    "Ampliar cobertura/calibrar limiares com novos dados; depois sessão100+ e consolidação"
   ],
   "delivery_015": {
     "version": "0.1.15+16",
@@ -90,5 +87,20 @@
     "next": "catálogo compacto e busca visual local",
     "release_url": "http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.16",
     "source_commit": "9c90662fc01c0a1235541083d79eec807daf8ec9"
+  },
+  "entrega_017": {
+    "version": "0.1.17+18",
+    "status": "Pré-lançamento para validação física; kitCasaOS preparado, não implantado",
+    "tests_flutter": 188,
+    "tests_native": 5,
+    "tests_tools": 7,
+    "coverage": {
+      "identities": 20,
+      "prints": 59,
+      "references": 70,
+      "catalog_bytes": 195759
+    },
+    "phone_status": "Ausente noUSB na verificação final; não atualizado",
+    "release_url": "http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.17"
   }
 }
