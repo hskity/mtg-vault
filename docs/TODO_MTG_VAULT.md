@@ -74,3 +74,6 @@ Solicitado14/10/2026: PLANO_ACAO_MTG_VAULT.md cobre todaesta lista, com matriz d
 
 ## Ajuste após teste0.1.15 —15/10/2026
 Usuário reforçou preferência por básica e impressão única. Correção0.1.16 descrita emENTREGA_016.md, comorigemassumidavisível e açãoexplícitapara pendentes antigos. Rigoroso eacabamento mantidos; catálogo/visual continuamabertos. Resultados0.1.15 emRESULTADO_TESTE_015.md; Delver<1min comDownignorada, precisão/ediçõesnãoconfirmadas.
+
+## Prioridade após feedback0.1.16 —15/10/2026
+Usuário relata demora entre cartas da mesma cor. Investigar detector de troca por estrutura/entrada antes de baixar limiares. Próxima sequência:troca→processamento/câmera emmemória→catálogoíndicevisual→OCRdirigido→validaçãodeimpressões. Fatos,hipóteses ecritérios emPROXIMOS_GANHOS_APOS_016.md. Snapshot016mostra20guardadas/prontas,masnãohá conferênciafísica oucommitconfirmados. Este ajuste édocumental, semnovaversão/APK.
