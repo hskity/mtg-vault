@@ -87,12 +87,12 @@ class VariantApi extends FakeApi {
 
 void main() {
   test(
-    'Set de letras é extraído sem idioma; variantes de idioma permanecem candidatas',
+    'Set de letras é extraído sem idioma; scanner conserva apenas impressões em inglês',
     () async {
       expect(CardEvidence.fromReading(reading('C 0149 DSK')).setCode, 'dsk');
       final api = MultilingualApi();
       final result = await PrintResolver(api).resolve(reading('149/249'));
-      expect(result.candidates.length, 2);
+      expect(result.candidates.map((c) => c.card.language), ['en']);
       api.close();
     },
   );

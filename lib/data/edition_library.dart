@@ -28,10 +28,7 @@ class EditionLibrary {
     _footers.clear();
     for (final code in selected) {
       for (final card in snapshots[code]?.cards ?? <CardPrint>[]) {
-        for (final name in {
-          canonicalName(card.name),
-          canonicalName(card.displayName),
-        }) {
+        for (final name in {...card.recognitionNames.map(canonicalName)}) {
           (_names[name] ??= []).add(card);
         }
         (_footers['${card.setCode}:${canonicalNumber(card.collectorNumber)}'] ??=
@@ -149,10 +146,9 @@ class EditionLibrary {
       if (evidence.language != null && evidence.language != c.language)
         continue;
       if (evidence.name != null &&
-          ![
-            c.name,
-            c.displayName,
-          ].any((n) => canonicalName(n) == canonicalName(evidence.name!)))
+          !c.recognitionNames.any(
+            (n) => canonicalName(n) == canonicalName(evidence.name!),
+          ))
         continue;
       result[c.id] = c;
     }

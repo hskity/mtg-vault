@@ -378,7 +378,7 @@ void main() {
         final prompt = tester.widget<Text>(find.text('PRÓXIMO'));
         expect(prompt.style?.color, Colors.greenAccent);
         expect(prompt.style?.fontWeight, FontWeight.bold);
-        expect(store.drafts.single.language, 'und');
+        expect(store.drafts.single.language, 'en');
         expect(find.text('Conferir impressão'), findsNothing);
         await capture();
         expect(beeps, 1);

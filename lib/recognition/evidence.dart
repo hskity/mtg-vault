@@ -18,7 +18,10 @@ class CardEvidence {
   final String? name, setCode, number, language;
   final bool conflicting, numberCorrected;
 
-  factory CardEvidence.fromReading(OcrReading reading) {
+  factory CardEvidence.fromReading(
+    OcrReading reading, {
+    bool assumeEnglish = false,
+  }) {
     final titles = reading.lines
         .where(
           (line) =>
@@ -114,9 +117,11 @@ class CardEvidence {
       }
     }
     if (pairs.isEmpty) standaloneSets.addAll(collectorSets);
-    final languages = RegExp(
-      r'\b(EN|PT|ES|FR|DE|IT|JA|KO|RU|ZHS|ZHT)\b',
-    ).allMatches(footer).map((m) => m[1]!.toLowerCase()).toSet();
+    final languages = assumeEnglish
+        ? <String>{}
+        : RegExp(
+            r'\b(EN|PT|ES|FR|DE|IT|JA|KO|RU|ZHS|ZHT)\b',
+          ).allMatches(footer).map((m) => m[1]!.toLowerCase()).toSet();
     return CardEvidence(
       numberCorrected: corrected,
       name: title?.isEmpty == true ? null : title,
@@ -125,7 +130,11 @@ class CardEvidence {
           : pairs.isEmpty && standaloneSets.length == 1
           ? standaloneSets.single
           : null,
-      language: languages.length == 1 ? languages.single : null,
+      language: assumeEnglish
+          ? 'en'
+          : languages.length == 1
+          ? languages.single
+          : null,
       number: numbers.length == 1 ? numbers.single : null,
       conflicting:
           sets.length > 1 ||

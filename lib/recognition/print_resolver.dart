@@ -24,9 +24,14 @@ class Recognition {
     this.warning,
     this.requireReview = false,
     this.deferredPrintCheck = false,
+    this.uniquePrintVerified = false,
   });
   final List<PrintCandidate> candidates;
-  final bool exactEvidence, stale, requireReview, deferredPrintCheck;
+  final bool exactEvidence,
+      stale,
+      requireReview,
+      deferredPrintCheck,
+      uniquePrintVerified;
   final String? warning;
 
   /// A suggestion needs a unique best printing by recognition evidence.
@@ -46,7 +51,7 @@ class Recognition {
   /// Elegibilidade para modo rápido; o resolvedor não grava a coleção.
   bool get eligibleForAuto =>
       candidates.length == 1 &&
-      exactEvidence &&
+      (exactEvidence || uniquePrintVerified) &&
       !stale &&
       candidates.single.confidence >= .97;
 }
@@ -57,16 +62,59 @@ class PrintResolver {
 
   bool _nameAgrees(String? name, CardPrint card) {
     if (name == null || canonicalName(name).isEmpty) return false;
-    return [
-      card.name,
-      card.displayName,
-      ...card.faces.expand(
-        (face) => [
-          face['name'] as String? ?? '',
-          face['printed_name'] as String? ?? '',
-        ],
-      ),
-    ].any((value) => canonicalName(value) == canonicalName(name));
+    return card.recognitionNames.any(
+      (value) => canonicalName(value) == canonicalName(name),
+    );
+  }
+
+  Future<Recognition?> _verifyUnique(
+    List<CardPrint> cards,
+    CardEvidence evidence,
+    void Function() checkCurrent, {
+    required bool stale,
+    bool aliasVerified = false,
+  }) async {
+    if (stale ||
+        evidence.conflicting ||
+        evidence.numberCorrected ||
+        cards.length != 1 ||
+        (!aliasVerified && !_nameAgrees(evidence.name, cards.single)))
+      return null;
+    final candidate = cards.single;
+    if ((evidence.setCode != null && evidence.setCode != candidate.setCode) ||
+        (evidence.number != null &&
+            evidence.number != canonicalNumber(candidate.collectorNumber)))
+      return null;
+    if (!RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(candidate.oracleId))
+      return null;
+    try {
+      final all = await api.searchPrints(
+        'oracleid:${candidate.oracleId} lang:en',
+      );
+      checkCurrent();
+      if (all.stale ||
+          all.value.any(
+            (c) =>
+                !c.isPaper ||
+                c.language != 'en' ||
+                c.oracleId != candidate.oracleId,
+          ))
+        return null;
+      final byId = {for (final c in all.value) c.id: c};
+      if (byId.length != 1 || !byId.containsKey(candidate.id)) return null;
+      return Recognition([
+        PrintCandidate(
+          byId.values.single,
+          .97,
+          'Única impressão física em inglês verificada no catálogo completo.',
+        ),
+      ], uniquePrintVerified: true);
+    } on ResolutionSuperseded {
+      rethrow;
+    } catch (_) {
+      checkCurrent();
+      return null;
+    }
   }
 
   Future<Recognition> resolve(
@@ -84,7 +132,7 @@ class PrintResolver {
     }
 
     checkCurrent();
-    final evidence = CardEvidence.fromReading(reading);
+    final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
     final local = library?.candidates(evidence) ?? <CardPrint>[];
     if (local.isNotEmpty && !evidence.conflicting) {
       final complete =
@@ -95,6 +143,16 @@ class PrintResolver {
       final localStale = local.any(
         (c) => library!.snapshots[c.setCode]?.stale == true,
       );
+      // A selected edition is partial coverage; confirm global singleton only through a complete query.
+      if (!complete && !localStale) {
+        final single = await _verifyUnique(
+          local,
+          evidence,
+          checkCurrent,
+          stale: false,
+        );
+        if (single != null) return single;
+      }
       // Preferred data is only a prior; incomplete evidence always stays inferred.
       if (profile != ScanProfile.rigorous) {
         return Recognition(
@@ -127,7 +185,7 @@ class PrintResolver {
       final exact = await api.exactPrint(
         evidence.setCode!,
         evidence.number!,
-        evidence.language ?? 'en',
+        'en',
       );
       checkCurrent();
       stale = exact.stale;
@@ -233,15 +291,19 @@ class PrintResolver {
     }
     final safeName = evidence.name!.replaceAll('"', '').replaceAll('\\', '');
     final found = await api.searchPrints(
-      '"$safeName"${evidence.setCode == null ? '' : ' set:${evidence.setCode}'}',
+      '"$safeName" lang:en${evidence.setCode == null ? '' : ' set:${evidence.setCode}'}',
     );
     checkCurrent();
     stale = stale || found.stale;
-    var cards = found.value;
+    var cards = found.value
+        .where((c) => c.isPaper && c.language == 'en')
+        .toList();
+    var aliasVerified = false;
     // Local visual results can supplement candidates, never establish a print alone.
     final visualMatches = visualCandidates
         .where(
           (c) =>
+              c.language == 'en' &&
               _nameAgrees(evidence.name, c) &&
               (evidence.setCode == null || c.setCode == evidence.setCode) &&
               (evidence.number == null ||
@@ -257,10 +319,22 @@ class PrintResolver {
         final prints = await api.printsForOracle(fuzzy.value!.oracleId);
         checkCurrent();
         stale = stale || prints.stale;
-        cards = prints.value;
+        cards = prints.value
+            .where((c) => c.isPaper && c.language == 'en')
+            .toList();
+        aliasVerified =
+            _nameAgrees(evidence.name, fuzzy.value!) && !prints.stale;
       }
     }
-    // Não descarta outros idiomas/edições quando OCR pode estar incorreto.
+    final single = await _verifyUnique(
+      cards,
+      evidence,
+      checkCurrent,
+      stale: stale,
+      aliasVerified: aliasVerified,
+    );
+    if (single != null) return single;
+    // New scanner reads assume English; variants remain separate printing IDs.
     var ranked = cards.map((card) {
       var score = _nameAgrees(evidence.name, card) ? .55 : .35;
       if (evidence.setCode == card.setCode) score += .17;

@@ -4,6 +4,19 @@ import 'dart:typed_data';
 import 'card_print.dart';
 import 'collection_card.dart';
 
+enum ScanPendingReason { unidentified, edition, inferred, reprints, finish }
+
+extension ScanPendingLabel on ScanPendingReason {
+  String get label => switch (this) {
+    ScanPendingReason.unidentified => 'Carta não identificada',
+    ScanPendingReason.edition => 'Edição não identificada: escolha a impressão',
+    ScanPendingReason.inferred => 'Impressão sugerida: confirme a edição',
+    ScanPendingReason.reprints => 'Verificação de reimpressões pendente',
+    ScanPendingReason.finish =>
+      'Acabamento incompatível com a impressão escolhida',
+  };
+}
+
 /// Uma leitura física pendente; só entra na coleção após a revisão da sessão.
 class ScanDraft {
   ScanDraft({
@@ -13,6 +26,7 @@ class ScanDraft {
     required this.identity,
     this.selected,
     this.language = 'und',
+    this.recognizedName,
     this.foil = false,
     this.etched = false,
     this.photo,
@@ -25,6 +39,7 @@ class ScanDraft {
   final DateTime date;
   final List<String> identity;
   final Uint8List? photo;
+  final String? recognizedName;
   bool inferred, needsPrintCheck;
   CardPrint? selected;
   String language;
@@ -42,6 +57,7 @@ class ScanDraft {
     etched: etched,
     condition: condition,
     photo: photo,
+    recognizedName: recognizedName,
     inferred: inferred,
     needsPrintCheck: needsPrintCheck,
   );
@@ -52,7 +68,16 @@ class ScanDraft {
       : CardFinish.foil;
   bool get finishValid =>
       selected != null && selected!.finishes.contains(finish.name);
-  bool get ready => finishValid && !inferred && !needsPrintCheck;
+  List<ScanPendingReason> get pendingReasons => [
+    if (selected == null)
+      candidates.isEmpty
+          ? ScanPendingReason.unidentified
+          : ScanPendingReason.edition,
+    if (selected != null && inferred) ScanPendingReason.inferred,
+    if (needsPrintCheck) ScanPendingReason.reprints,
+    if (selected != null && !finishValid) ScanPendingReason.finish,
+  ];
+  bool get ready => pendingReasons.isEmpty;
   CollectionCard toCollection() {
     if (!ready)
       throw StateError('Confira edição e acabamento das leituras pendentes.');
@@ -73,6 +98,7 @@ class ScanDraft {
       'date': date.toIso8601String(),
       'identity': identity,
       'language': language,
+      'recognized_name': recognizedName,
       'foil': foil,
       'etched': etched,
       'inferred': inferred,
@@ -93,6 +119,7 @@ class ScanDraft {
       date: DateTime.parse(data['date'] as String),
       identity: (data['identity'] as List).cast<String>(),
       language: data['language'] as String,
+      recognizedName: data['recognized_name'] as String?,
       foil: data['foil'] as bool,
       etched: data['etched'] as bool,
       inferred: data['inferred'] == true,

@@ -4,6 +4,9 @@ import unittest
 from pathlib import Path
 from subprocess import run
 import sys
+import signal
+import subprocess
+import time
 from collect_scan_session import parse_line
 from summarize_scan_trace import summarize
 
@@ -14,6 +17,47 @@ def event(event_name, at, attempt=1, **data):
 
 
 class TraceTest(unittest.TestCase):
+    def test_live_collector_recovers_connection_and_deduplicates_replayed_line(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            counter = temp/'counter'
+            fake = temp/'fake-adb'
+            line = '100.001 flutter: MTG_TRACE ' + json.dumps(event('capture_start', 0))
+            next_line = '100.002 flutter: MTG_TRACE ' + json.dumps(event('attempt_end', 1000, outcome='error', draft_kept=False))
+            fake.write_text(f'''#!/usr/bin/env python3
+import sys,time
+from pathlib import Path
+if 'get-state' in sys.argv:
+ print('device');sys.exit(0)
+p=Path({str(counter)!r});n=int(p.read_text()) if p.exists() else 0;p.write_text(str(n+1))
+print({line!r},flush=True)
+if n==0:sys.exit(1)
+print({next_line!r},flush=True)
+time.sleep(20)
+''')
+            fake.chmod(0o755)
+            output = temp/'trace.jsonl'
+            with (temp/'runner.log').open('w') as log:
+                process = subprocess.Popen([sys.executable, str(Path(__file__).parent/'collect_scan_session.py'),
+                    '--adb', str(fake), '--output', str(output), '--reconnect-delay', '.05', '--sample-every', '0'],
+                    stdout=log, stderr=log)
+                try:
+                    deadline = time.monotonic()+5
+                    while time.monotonic()<deadline:
+                        if output.exists() and 'attempt_end' in output.read_text(): break
+                        time.sleep(.05)
+                    process.send_signal(signal.SIGINT)
+                    self.assertEqual(process.wait(timeout=8), 0)
+                    events = [json.loads(line) for line in output.read_text().splitlines()]
+                    names = [e['event'] for e in events]
+                    self.assertEqual(names.count('capture_start'), 1)
+                    self.assertEqual(names.count('attempt_end'), 1)
+                    self.assertEqual(names.count('collector_connection_lost'), 1)
+                    self.assertEqual(names.count('collector_reconnected'), 1)
+                    self.assertEqual(summarize(events)[1]['collector_connection_losses'], 1)
+                finally:
+                    if process.poll() is None: process.kill(); process.wait(timeout=5)
+
     def test_losses_missing_origin_and_incomplete_trace_are_not_filtered(self):
         events = [event('capture_start', 0), event('ocr_start', 1000),
                   event('ocr_done', 11000), event('attempt_end', 12000, outcome='empty_ocr', draft_kept=False),

@@ -152,3 +152,39 @@ Coletor/exportador exercitados com30tentativas simuladas:22guardadas,5canceladas
 APK normal sem novos eventos; diagnóstico comMTG_DIAGNOSTICS=true, mesma versão/assinatura para atualização preservando coleção.
 Flutter3.44.9/Dart3.12.2/JDK17/AndroidSDK36 confirmados; Androidtoolchain aprovado. Doctor global tem pendências deChrome/Linuxdesktop fora do alvoAndroid.
 Sem S22 conectado e sem validação física nesta execução. Etapas1–2 concluídas;3 depende do aparelho/lote;4–6 condicionais aos dados físicos.
+
+## 0.1.15 — consultas/cache e diagnóstico
+
+0.1.15+16, versionCode2016, br.com.henrique.mtg_vault, ARM64 exclusivo, min24/target36.
+143 testes completos mais1viewport adicional (144distintos);7 ferramentasPython aprovadas; análise sem issues.
+16 testes focados UI/domínio e16core/benchmark aprovados, incluídos nos144.
+APK normal: b4c29c34f87e9ce7c484e6dbd6c975d31ccc25f804783ed82c4587fe408ddeab.
+APK diagnóstico: 76d91650ce2481d7502a7369edd8d86c26d6df271f4dc4aacc9fcf726f9b162b.
+Ambos assinadosv2, certificadoSHA256 298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397, chave idêntica à base014.
+Plugins câmera/SQLite/OCR e registradores MLKit preservados; canal screen_awake presente.
+SchemaSQLitev5, lock, perfis, gates, imagemcache e ponteAndroid preservados; nenhuma coleção/rascunho apagado.
+Pendências centralizadas: filtro/posição/nome/foto/motivo/ações; previewsem imagem arbitrária de impressão inferida.
+Inglês em novasleituras automáticas; dadosantigos e escolha manualpreservados; aliases/faces indexados.
+Impressãoúnica assumida apenas comnomeexato, queryglobalEnglishcompleta/fresca/mesmoOracle e evidência semconflito.
+Footercúbicogray preserva pixels4casos eJPEGdo input632x883; benchmarknotebook med1.008025s→.286825s; não élatência/acertoS22medidos.
+Diagnóstico separa footerprepare/arquivo/native; MTG_LEGACY_FOOTER=true permitecaminho antigo paraA/B.
+Coletor registra quedadeUSB/reconecta/replaydeduplicado; Androidbuffer limitado podeperderlinhas.
+Semnova validaçãofísicado015/Bolha; catálogo/motorvisualantesOCR/distribuição permanecementregas seguintes.
+
+## 0.1.15 — consultas/cache e diagnóstico
+
+0.1.15+16, versionCode2016, br.com.henrique.mtg_vault, ARM64 exclusivo, min24/target36.
+143 testes completos mais2casosUI adicionais (145distintos);7 ferramentasPython aprovadas; análise sem issues.
+17 testes focados UI/domínio e16core/benchmark aprovados, incluídos nos145.
+APK normal: 15f1aeee977c0daae25d9cf871790c1338ff8beddd58dcbdbeb8e544065ea124.
+APK diagnóstico: b94de463cfa6532e5a149e9fa4075f364ea737ba0a0c8f37bcf6bd49de1bbb99.
+Ambos assinadosv2, certificadoSHA256 298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397, chave idêntica à base014.
+Plugins câmera/SQLite/OCR e registradores MLKit preservados; canal screen_awake presente.
+SchemaSQLitev5, lock, perfis, gates, imagemcache e ponteAndroid preservados; nenhuma coleção/rascunho apagado.
+Pendências centralizadas: filtro/posição/nome/foto/motivo/ações; previewsem imagem arbitrária de impressão inferida.
+Inglês em novasleituras automáticas; dadosantigos e escolha manualpreservados; aliases/faces indexados.
+Impressãoúnica assumida apenas comnomeexato, queryglobalEnglishcompleta/fresca/mesmoOracle e evidência semconflito.
+Footercúbicogray preserva pixels4casos eJPEGdo input632x883; benchmarknotebook med1.008025s→.286825s; não élatência/acertoS22medidos.
+Diagnóstico separa footerprepare/arquivo/native; MTG_LEGACY_FOOTER=true permitecaminho antigo paraA/B.
+Coletor registra quedadeUSB/reconecta/replaydeduplicado; Androidbuffer limitado podeperderlinhas.
+Semnova validaçãofísicado015/Bolha; catálogo/motorvisualantesOCR/distribuição permanecementregas seguintes.

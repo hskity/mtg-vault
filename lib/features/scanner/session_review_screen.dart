@@ -31,6 +31,17 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
   final _selected = <String>{};
   bool _busy = false, _checking = false, _cancelChecks = false;
   String _checkStatus = "";
+  bool _onlyPending = false;
+  void _setOnlyPending(bool value) => setState(() {
+    _onlyPending = value;
+    _selected.clear();
+  });
+  void _viewPending() => _setOnlyPending(true);
+  void _pruneSelection() {
+    if (_onlyPending)
+      _selected.removeWhere((id) => _drafts.any((d) => d.id == id && d.ready));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -56,13 +67,20 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
         'print_id': draft.selected?.id,
         'inferred': draft.inferred,
         'needs_print_check': draft.needsPrintCheck,
+        'finish': draft.finish.name,
+        'allowed_finishes': draft.selected?.finishes,
+        'pending_reasons': draft.pendingReasons.map((r) => r.name).toList(),
       });
     } catch (_) {
       final i = _drafts.indexOf(draft);
       if (i >= 0) _drafts[i] = ScanDraft.fromRow(before);
       if (mounted) showError(context, 'Não foi possível guardar a alteração.');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted)
+        setState(() {
+          _pruneSelection();
+          _busy = false;
+        });
     }
   }
 
@@ -160,7 +178,11 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
     } catch (_) {
       if (mounted) showError(context, 'Não foi possível remover.');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted)
+        setState(() {
+          _pruneSelection();
+          _busy = false;
+        });
     }
   }
 
@@ -301,15 +323,22 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
       if (mounted)
         showError(context, 'O lote não foi alterado. Tente novamente.');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted)
+        setState(() {
+          _pruneSelection();
+          _busy = false;
+        });
     }
   }
 
-  Future<void> _verifyPrints() async {
+  Future<void> _verifyPrints({ScanDraft? target}) async {
     if (_busy) return;
     final groups = <String, List<ScanDraft>>{};
     for (final d in _drafts.where(
-      (d) => d.needsPrintCheck && d.selected != null,
+      (d) =>
+          d.needsPrintCheck &&
+          d.selected != null &&
+          (target == null || d.id == target.id),
     )) {
       (groups[d.selected!.id] ??= []).add(d);
     }
@@ -364,6 +393,7 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
     } finally {
       if (mounted)
         setState(() {
+          _pruneSelection();
           _busy = false;
           _checking = false;
           _checkStatus = "";
@@ -397,7 +427,11 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
           'Não foi possível salvar o lote. As leituras continuam guardadas.',
         );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted)
+        setState(() {
+          _pruneSelection();
+          _busy = false;
+        });
     }
   }
 
@@ -405,6 +439,10 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
   Widget build(BuildContext context) {
     final pending = _drafts.where((d) => !d.ready).length;
     final checks = _drafts.where((d) => d.needsPrintCheck).length;
+    final visible = [
+      for (var i = 0; i < _drafts.length; i++)
+        if (!_onlyPending || !_drafts[i].ready) i,
+    ];
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
@@ -417,6 +455,24 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                 '${_drafts.length} leituras · $pending pendentes de revisão',
               ),
             ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              children: [
+                FilterChip(
+                  label: const Text('Somente pendentes'),
+                  selected: _onlyPending,
+                  onSelected: _busy ? null : _setOnlyPending,
+                ),
+                if (pending > 0)
+                  TextButton(
+                    onPressed: _busy ? null : _viewPending,
+                    child: Text('Ver pendências ($pending)'),
+                  ),
+              ],
+            ),
+            if (_onlyPending && pending == 0)
+              const Text('Todas as leituras estão prontas.'),
             if (checks > 0)
               TextButton(
                 onPressed: _busy ? null : _verifyPrints,
@@ -437,8 +493,9 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
             if (_busy) const LinearProgressIndicator(),
             Expanded(
               child: ListView.builder(
-                itemCount: _drafts.length,
-                itemBuilder: (_, i) {
+                itemCount: visible.length,
+                itemBuilder: (_, row) {
+                  final i = visible[row];
                   final d = _drafts[i];
                   final card =
                       d.selected ??
@@ -475,9 +532,14 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                                   errorBuilder: (_, __, ___) =>
                                       const Icon(Icons.broken_image),
                                 ),
-                              if (card != null) ...[
+                              if (d.selected != null &&
+                                  !d.inferred &&
+                                  !d.needsPrintCheck) ...[
                                 const SizedBox(width: 8),
-                                CardPicture(card.thumbnailUri, width: 64),
+                                CardPicture(
+                                  d.selected!.thumbnailUri,
+                                  width: 64,
+                                ),
                               ],
                               const SizedBox(width: 10),
                               Expanded(
@@ -485,23 +547,32 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '${i + 1}. ${card?.displayName ?? 'Foto não resolvida'}',
+                                      '${i + 1}. ${d.selected?.displayName ?? d.recognizedName ?? (card == null ? 'Carta não identificada' : 'Possível carta: ${card.displayName}')}',
                                       style: Theme.of(
                                         context,
                                       ).textTheme.titleMedium,
                                     ),
                                     Text(
                                       d.selected == null
-                                          ? 'Edição pendente · ${d.candidates.length} possibilidades'
+                                          ? 'Edição não identificada · ${d.candidates.length} possibilidades'
                                           : '${card!.setName}\n${card.setCode.toUpperCase()} · #${card.collectorNumber}',
                                     ),
-                                    if (d.needsPrintCheck)
-                                      const Text(
-                                        'Verificação de reimpressões pendente; confira antes de confirmar o lote.',
+                                    for (final reason in d.pendingReasons)
+                                      Text(
+                                        reason.label,
+                                        style: TextStyle(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.error,
+                                        ),
                                       ),
-                                    if (d.inferred && d.selected != null)
-                                      const Text(
-                                        'Escolha a edição para confirmar esta impressão sugerida.',
+                                    if (d.selected != null && !d.finishValid)
+                                      Text(
+                                        'Acabamentos disponíveis: ${d.selected!.finishes.map((f) => f == 'nonfoil'
+                                            ? 'Comum'
+                                            : f == 'etched'
+                                            ? 'Etched foil'
+                                            : 'Foil').join(', ')}. Confira a carta física ou altere a edição.',
                                       ),
                                     Text(
                                       '${languageLabel(d.language)} · ${conditionLabel(d.condition)}',
@@ -521,6 +592,36 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                                       : 'Alterar edição',
                                 ),
                               ),
+                              if (d.needsPrintCheck && d.selected != null)
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _verifyPrints(target: d),
+                                  child: const Text('Verificar esta impressão'),
+                                ),
+                              if (d.selected != null && !d.finishValid)
+                                PopupMenuButton<CardFinish>(
+                                  enabled: !_busy,
+                                  tooltip: 'Corrigir acabamento',
+                                  itemBuilder: (_) => [
+                                    for (final finish in CardFinish.values)
+                                      if (d.selected!.finishes.contains(
+                                        finish.name,
+                                      ))
+                                        PopupMenuItem(
+                                          value: finish,
+                                          child: Text(finishLabel(finish)),
+                                        ),
+                                  ],
+                                  onSelected: (finish) => _edit(d, () {
+                                    d.foil = finish != CardFinish.nonfoil;
+                                    d.etched = finish == CardFinish.etched;
+                                  }),
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: Text('Corrigir acabamento'),
+                                  ),
+                                ),
                               IconButton(
                                 tooltip: 'Remover leitura',
                                 onPressed: _busy ? null : () => _remove(d),
@@ -533,7 +634,7 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                               contentPadding: EdgeInsets.zero,
                               title: const Text('Foil'),
                               value: d.foil,
-                              onChanged: _busy
+                              onChanged: _busy || d.selected == null
                                   ? null
                                   : (v) => _edit(d, () {
                                       d.foil = v!;
@@ -570,18 +671,27 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _busy || pending > 0 || _drafts.isEmpty
-                        ? null
-                        : _save,
-                    child: Text(
-                      _busy
-                          ? 'Salvando…'
-                          : 'Confirmar e adicionar ${_drafts.length} cartas',
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (pending > 0)
+                      Text(
+                        '$pending cartas impedem salvar. Use Ver pendências para corrigir cada motivo.',
+                      ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: _busy || pending > 0 || _drafts.isEmpty
+                            ? null
+                            : _save,
+                        child: Text(
+                          _busy
+                              ? 'Salvando…'
+                              : 'Confirmar e adicionar ${_drafts.length} cartas',
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),

@@ -18,3 +18,23 @@ As etapas4–5 podem trocar de ordem conforme os resultados do S22. A lista de e
 ## Estado após entrega014
 
 Etapas1–2 concluídas: cache/consultas, testes, benchmark limitado, instrumentação, APK normal e diagnóstico, ferramentas de coleta/exportação. Etapa3 aguarda S22 autorizado e100apresentações conhecidas; nenhum conectado na verificação final. Etapas4–6 seguem pendentes/condicionais; avançar depois dos dados. Preparação concluída, sem pedido de aprovação genérica.
+
+## Teste inicial real012 — atualização
+
+Usuário concluiu20cartas, estimou mais de5min sem cronômetro e relatou duplicação, uma troca de nome/carta e três trocas de variante. Coletor falhou (0bytes); aparelho desapareceu da listaUSB, snapshots finais indisponíveis. Não concluir precisão/cadência nem causas a partir desse teste. Etapa3 continua aberta: reconectar, recuperar se viável, depois testar mesmas20na014diagnóstico com cronômetro e coleta acompanhada. Próxima edição: assumir inglês no scanner sem detectar idioma, conformeTODO_MTG_VAULT.md; APK014 intacto.
+
+## Recuperação após reconexão — substitui indisponibilidade dos logs
+
+403linhas012recuperadas,38tentativas2–39;20rascunhosguardados. OCRmediana8,275s; etapaextra de rodapémediana6,821s, usada32/38. Prioridade técnica passa a investigar preparo/OCRdo rodapé, com precisão preservada. Comparação014pendente, revisão física não cronometrada. Relato adicional:MostDecreptOldBird ignorado. AtualizaçãoTODOassumirEN continua reservada à próxima edição.
+
+## Plano de ação ativo após os testes012/014
+
+A sequência futura foi reorganizada emPLANO_ACAO_MTG_VAULT.md (14/10/2026): preservar/medir, pendências e regras de reconhecimento, rodapé, catálogo compacto, busca visual antesOCR, distribuição e validação/consolidação. O documento cobre todos os itens doTODO e critérios de aceite. Este cronograma mantém histórico014; usar o plano ativo para a próxima implementação. Prazos são esforço estimado e testes físicos dependem do aparelho/lote. Nenhuma funcionalidade futura está entregue por essa atualização.
+
+## Primeira entrega015concluída
+
+Pendências/preview/inglês/unicidade/rodapé/coletor implementados e validados emLinux.144testesapp+7tools, APKnormal+diagnóstico/fontes/chavepreservada. Retstefísico pendente; entregas2–3 catálogo/visual/distribuição continuamplanejadas.
+
+## Primeira entrega015concluída
+
+Pendências/preview/inglês/unicidade/rodapé/coletor implementados e validados emLinux.145testesapp+7tools, APKnormal+diagnóstico/fontes/chavepreservada. Retstefísico pendente; entregas2–3 catálogo/visual/distribuição continuamplanejadas.

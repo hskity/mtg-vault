@@ -18,7 +18,19 @@ class CardPrint {
   String get id => raw['id'] as String? ?? '';
   String get oracleId => raw['oracle_id'] as String? ?? '';
   String get name => raw['name'] as String? ?? '';
-  String get displayName => raw['printed_name'] as String? ?? name;
+  String get displayName =>
+      raw['printed_name'] as String? ?? raw['flavor_name'] as String? ?? name;
+  Set<String> get recognitionNames => {
+    name,
+    displayName,
+    if (raw['flavor_name'] is String) raw['flavor_name'] as String,
+    ...faces.expand(
+      (f) => [
+        for (final field in ['name', 'printed_name', 'flavor_name'])
+          if (f[field] is String) f[field] as String,
+      ],
+    ),
+  };
   String get setName => raw['set_name'] as String? ?? '';
   String get setCode => raw['set'] as String? ?? '';
   String get collectorNumber => raw['collector_number'] as String? ?? '';

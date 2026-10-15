@@ -135,7 +135,7 @@ void main() {
           home: SessionReviewScreen(store: store, api: api, drafts: [draft]),
         ),
       );
-      expect(find.text('1. Foto não resolvida'), findsOneWidget);
+      expect(find.text('1. Carta não identificada'), findsOneWidget);
       expect(find.text('Escolher edição'), findsOneWidget);
       expect(
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,

@@ -241,13 +241,15 @@ class _ScannerScreenState extends State<ScannerScreen>
       date: date,
       identity: identity,
       selected: selected,
-      language: reading == null
-          ? candidates.first.language
-          : CardEvidence.fromReading(reading).language ?? 'und',
+      language: manual ? candidates.first.language : 'en',
+      recognizedName: reading == null
+          ? null
+          : CardEvidence.fromReading(reading, assumeEnglish: true).name,
       photo: thumb,
       needsPrintCheck: !manual && recognition.deferredPrintCheck,
       inferred:
           !manual &&
+          !recognition.uniquePrintVerified &&
           (!recognition.exactEvidence ||
               recognition.candidates.length > 1 ||
               recognition.stale),
@@ -316,6 +318,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     final draft = ScanDraft(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       candidates: [],
+      language: 'en',
       date: DateTime.now(),
       identity: [],
       photo: _pendingPhoto,
@@ -1040,7 +1043,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         }
         return;
       }
-      final evidence = CardEvidence.fromReading(reading);
+      final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
       if (evidence.name != null)
         trace?.mark('name_hint', {
           'name': evidence.name!.substring(
@@ -1090,6 +1093,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         'count': recognition.candidates.length,
         'suggested_print_id': recognition.suggestedPrint?.id,
         'exact_evidence': recognition.exactEvidence,
+        'unique_print_verified': recognition.uniquePrintVerified,
         'stale': recognition.stale,
         'needs_print_check': recognition.deferredPrintCheck,
         'require_review': recognition.requireReview,
@@ -1100,7 +1104,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           trace?.outcome = 'not_found';
           setState(
             () => _unresolved(
-              'Carta não identificada. Ajuste o enquadramento ou pesquise manualmente.',
+              'Carta não identificada. Guarde a foto para revisão ou tente novamente.',
             ),
           );
           return;
@@ -1730,7 +1734,14 @@ class _ScannerScreenState extends State<ScannerScreen>
                                               const Icon(Icons.style),
                                         ),
                                   title: Text(
-                                    _drafts.last.selected?.displayName ??
+                                    (_drafts.last.inferred &&
+                                                _drafts.last.selected != null
+                                            ? 'Sugestão: ${_drafts.last.selected!.displayName}'
+                                            : _drafts
+                                                  .last
+                                                  .selected
+                                                  ?.displayName) ??
+                                        _drafts.last.recognizedName ??
                                         (_drafts.last.unresolved
                                             ? 'Foto não resolvida'
                                             : 'Impressão pendente'),
@@ -1738,7 +1749,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                                   ),
                                   subtitle: Text(
                                     _drafts.last.selected == null
-                                        ? 'Confira na revisão'
+                                        ? 'Edição não identificada — revisar'
                                         : '${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
                                   ),
                                   onTap: _busy

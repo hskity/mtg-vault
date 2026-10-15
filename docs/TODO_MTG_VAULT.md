@@ -1,5 +1,7 @@
 # Próxima alteração do MTG Vault
 
+**Estado atual após0.1.15:** pendências/motivos/ações/filtro, preview, ENautomático, faces/aliases, prova deunicidade eotimização do rodapé implementados e testados emLinux. Casos físicos e desempenhoS22aguardam reteste. Catálogo compacto/busca visual antesOCR/distribuição continuam pendentes. Histórico das solicitações abaixo preservado.
+
 Solicitação do usuário em14/10/2026 após20apresentações na0.1.12. Não alterar oAPK014 entregue durante a comparação física.
 
 ## Prioridade solicitada: assumir inglês no scanner
@@ -57,3 +59,15 @@ Comportamento para a próxima alteração:
 - Validar pendências múltiplas no mesmo item, itens sem nome, impressão única/ambígua, falha ao gravar correção e sessão reaberta. O aviso “2 pendentes” deve levar a2leituras identificáveis, cada uma com motivo e ação.
 
 Estado: incluído no TODO para a próxima alteração; nenhuma alteração de código/APK nem remoção de leituras nesta interação. O lote atual continua sem salvamento confirmado.
+
+## Atualização após teste014 noS22
+
+Usuário informou20cartas em3min, comBolhaConsumidora não identificada. Registro de28tentativas,19rascunhos e19escolhas revisadas. Os2bloqueios de salvamento identificáveis agora sãoSubterraneanSchooner(plci80s) eWaterbenderAscension(ptla79s): promoções sófoil escolhidas comacabamento incompatível; inferência/verificaçãojá foramlimpas. A próximaUIdeve mostrar claramente acabamento exigido/opçõesválidas e convidar a conferir a impressãofísica, sem mudarfoil automaticamentepara destravar. AdicionarBolha à regressão: tentativa30semname_hint éhipótese de correlação, precisa dereferência física/foto. MedianaOCR4,612s e rodapé3,719s(22/28); foco continua etapaextra derodapé, splitpreparo/arquivo/native.3minnoslogs cobre aproximadamente captura; revisão leva primeirocapture→última edição4min53s e salvamentoaindabloqueado. Não publicarpercentual de ganho/95%acerto.
+
+## Caminho de velocidade e imagem local após os scans
+
+Prioridade: separar/otimizar preparo+OCRextra de rodapé (maiorcustoobservado). Depois protótipo deíndicevisualcompacto local antesdeOCR, miniaturas sob orçamento inicialproposto250–500MB, referênciaspreparadasnonotebook/servidor. EspaçoS22medido~23,9GBlivres. Não baixarcatálogoJPEGcompleto nemsupor ganho porcachedepreview/pilotopósOCR. Mesmaarte emedições diferentes permanecempendentes semevidênciadeimpressão. Compararprecisão/p95/cartascorretas+revisãoantes deconsolidar. Detalhes atualizados emdocs/IMAGENS_LOCAL_SERVIDOR.md. Nenhumcódigo/servidor alterado nesta consulta.
+
+## Plano integrado de execução
+
+Solicitado14/10/2026: PLANO_ACAO_MTG_VAULT.md cobre todaesta lista, com matriz de aceitação, entregas incrementais, métricas, preservação/rollback e dependências externas. Prioridade: correção daspendências/regras e rodapé; depoiscatálogo/visual local. Documentação do plano não marca os itens como implementados.

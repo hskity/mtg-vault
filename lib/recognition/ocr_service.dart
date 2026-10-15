@@ -176,7 +176,10 @@ class OcrService {
               .toList()
             ..sort((a, b) => a.top.compareTo(b.top));
       var text = result.text;
-      final evidence = CardEvidence.fromReading(OcrReading(text, lines));
+      final evidence = CardEvidence.fromReading(
+        OcrReading(text, lines),
+        assumeEnglish: true,
+      );
       if (photoInput['enhanceFooter'] != false &&
           (photoInput['deadlineUtcMs'] == null ||
               DateTime.now().millisecondsSinceEpoch <
@@ -189,12 +192,26 @@ class OcrService {
         trace?.mark('footer_retry_start');
         // At most one extra native OCR call, only when metadata is incomplete.
         try {
-          final footer = await compute(enhanceOcrFooter, crop);
+          trace?.mark('footer_prepare_start');
+          final footer = await compute(prepareOcrFooter, {
+            'bytes': crop,
+            'legacy':
+                photoInput['legacyFooter'] == true ||
+                const bool.fromEnvironment('MTG_LEGACY_FOOTER'),
+          });
+          trace?.mark('footer_prepare_done', {
+            'width': footer['width'],
+            'height': footer['height'],
+          });
           final footerFile = File('${folder.path}/footer.jpg');
+          trace?.mark('footer_file_start');
           await footerFile.writeAsBytes(footer['bytes'] as Uint8List);
+          trace?.mark('footer_file_done');
+          trace?.mark('footer_native_start');
           final retry = await recognizer.processImage(
             InputImage.fromFilePath(footerFile.path),
           );
+          trace?.mark('footer_native_done');
           final top = footer['top'] as double;
           final fraction = footer['fraction'] as double;
           lines.addAll(

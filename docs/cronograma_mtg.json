@@ -23,9 +23,12 @@
       "id": 3,
       "name": "Comparação física no S22",
       "estimated_effort": "1–2 h com lote conhecido",
-      "status": "aguarda ação externa: S22 autorizado e lote conhecido",
+      "status": "triagem20cartas012/014 concluída comlimites;01419rascunhos,2pendênciasacabamento,semcommit;100+aindapendente",
       "dependency": "S22 com atualização/depuração e100cartas com impressão conhecida",
-      "criteria": "Linha de base0.1.13 vs versão instrumentada; início/meio/fim; novas/repetidas/rede/offline; mediana/p95 e corretas/min incluindo revisão; memória/temperatura"
+      "criteria": "Linha de base0.1.13 vs versão instrumentada; início/meio/fim; novas/repetidas/rede/offline; mediana/p95 e corretas/min incluindo revisão; memória/temperatura",
+      "initial_batch_size": 20,
+      "measurement_limit": "tempo total usuário estimado>5min; logs cobrem364,512s parcialmente, revisão não medida",
+      "baseline_review_status": "usuário bloqueado ao salvar012:2cartas pendentes não identificáveis; preservar sessão"
     },
     {
       "id": 4,
@@ -39,7 +42,7 @@
       "id": 5,
       "name": "Experimento quadro de vídeo e OCR direcionado",
       "estimated_effort": "1–3 dias de esforço",
-      "status": "condicional à medição",
+      "status": "prioridadeconfirmadaporduascoletas: investigarrodapéextra antesquadro; referênciafísica/fotospendentes",
       "dependency": "etapa3: captura/preparo/OCR é custo relevante",
       "criteria": "A/B com fallback à foto/carta inteira; rodapé legível; latestframe; sem fila velha; precisão e sessões100+ preservadas"
     },
@@ -51,5 +54,31 @@
       "dependency": "A/B suficiente e todas as proteções aprovadas",
       "criteria": "Escolher pelo ganho em cartas corretas/min e p95, incluindo revisão; gerar APK/fontes/checkpoint; servidor/motor visual só com justificativa e decisão externa quando necessária"
     }
-  ]
+  ],
+  "next_edit_request": "assumirEN semdetecçãoautomática deidioma;TODO_MTG_VAULT.md",
+  "next_edit_requests": [
+    "Assumir inglês (en) no scanner sem inferência automática de idioma.",
+    "Assumir a impressão padrão quando houver uma única impressão comprovada para a carta identificada.",
+    "Quando edição não estiver resolvida e houver várias impressões, indicar pendência no preview, sem confirmar uma variante arbitrária.",
+    "Mostrar quais leituras estão pendentes, com número/nome/foto, todos os motivos reais e acesso direto à correção; filtro Somente pendentes e contador consistente."
+  ],
+  "active_action_plan": "PLANO_ACAO_MTG_VAULT.md",
+  "active_action_plan_created_local_date": "2026-10-14",
+  "active_action_plan_status": "primeira entrega015implementada; retestefísico pendente",
+  "ordered_next_actions": [
+    "preservar014e fecharreferências/medição",
+    "pendências/preview/inglês/impressãoúnica/casosrelatados",
+    "splitinstrumentação eotimização rodapé",
+    "catálogolocalcompacto epacotes",
+    "pilotovisual local antesOCR",
+    "distribuiçãobase preparada",
+    "A/B20 e100+apósganhos; consolidarAPK/fontes"
+  ],
+  "delivery_015": {
+    "version": "0.1.15+16",
+    "status": "APK/fontes/validações entregues; S22pendente",
+    "tests_distinct": 145,
+    "tools_tests": 7,
+    "next": "S22/casos/fotoBolha eentregas2–3"
+  }
 }

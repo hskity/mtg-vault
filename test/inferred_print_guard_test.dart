@@ -94,9 +94,7 @@ void main() {
           );
           expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
           expect(
-            find.text(
-              'Escolha a edição para confirmar esta impressão sugerida.',
-            ),
+            find.text('Impressão sugerida: confirme a edição'),
             findsOneWidget,
           );
           expect(find.textContaining('Acabamento indisponível'), findsNothing);
@@ -114,9 +112,7 @@ void main() {
           expect(store.commits, 0);
           if (writeFails) {
             expect(
-              find.text(
-                'Escolha a edição para confirmar esta impressão sugerida.',
-              ),
+              find.text('Impressão sugerida: confirme a edição'),
               findsOneWidget,
             );
           } else {
