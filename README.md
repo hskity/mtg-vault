@@ -6,7 +6,7 @@ Scanner Rápido com câmera, OCR Latin do ML Kit, consulta Scryfall, revisão de
 
 ## Estado atual
 
-- **0.1.20+21**: retira o refoco adicional por heurística e a espera fixa de450ms introduzidos na019 após piora de foco relatada noS22. Mantém foco inicial/toque, proteções de ciclo de vida, bordas reduzidas no modo na mão e diagnóstico passivo. [Notas da correção](docs/ENTREGA_020.md). Validação física ainda pendente.
+- **0.1.20+21**: retira o refoco adicional por heurística e a espera fixa de450ms introduzidos na019 após piora de foco relatada noS22. Mantém foco inicial/toque, proteções de ciclo de vida, bordas reduzidas no modo na mão e diagnóstico passivo. [Notas da correção](docs/ENTREGA_020.md). 208testesaprovados/analyzesemproblemas; diagnóstico instalado noS22 e versão2021conferida. Main/tag enviados; Release comanexospendente pelo bloqueio administrativo do navegador. Validação física da nitidez ainda pendente.
 
 - **Histórico 0.1.19+20 (substituído pela020 por regressão relatada de foco)**: recuperação de foco limitada por estabilidade, luz e detalhe no centro; captura serializada com comandos de foco. Movimento apenas nas bordas pesa menos no modo na mão e no gatilho por luminância; comparação estrutural central e proteção contra duplicatas preservadas. [Notas e limites](docs/ENTREGA_019.md). APK de diagnóstico instalado noS22,210testes aprovados e analyze semproblemas; código/tag enviados. Release com anexos pendente pelo bloqueio administrativo do navegador.
 
