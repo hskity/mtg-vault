@@ -87,6 +87,16 @@ class FrameSample {
     return count == 0 ? 0 : sum / count;
   }
 
+  FrameSample get focusInterior {
+    final x0 = (width * .16).floor(), y0 = (height * .16).floor();
+    final w = width - 2 * x0, h = height - 2 * y0;
+    final out = Uint8List(w * h);
+    for (var y = 0; y < h; y++) {
+      out.setRange(y * w, (y + 1) * w, pixels, (y + y0) * width + x0);
+    }
+    return FrameSample(out, w, h);
+  }
+
   String? get problem {
     if (brightness < 35)
       return 'Pouca luz. Ilumine a carta ou ligue a lanterna.';
@@ -101,15 +111,17 @@ class FrameSample {
   }
 
   // Blocos reduzem a sensibilidade a pequenas translações de letras e bordas.
-  double handheldDifference(FrameSample other) {
+  double handheldDifference(FrameSample other, {double inset = 0}) {
     if (width != other.width || height != other.height) return 255;
     var total = 0.0;
     var blocks = 0;
-    for (var y = 0; y < height; y += 4) {
-      for (var x = 0; x < width; x += 4) {
+    final x0 = (width * inset).floor(), y0 = (height * inset).floor();
+    final x1 = width - x0, y1 = height - y0;
+    for (var y = y0; y < y1; y += 4) {
+      for (var x = x0; x < x1; x += 4) {
         var current = 0, previous = 0, count = 0;
-        for (var dy = y; dy < math.min(y + 4, height); dy++) {
-          for (var dx = x; dx < math.min(x + 4, width); dx++) {
+        for (var dy = y; dy < math.min(y + 4, y1); dy++) {
+          for (var dx = x; dx < math.min(x + 4, x1); dx++) {
             current += pixels[dy * width + dx];
             previous += other.pixels[dy * width + dx];
             count++;
@@ -119,7 +131,7 @@ class FrameSample {
         blocks++;
       }
     }
-    return total / blocks;
+    return blocks == 0 ? 0 : total / blocks;
   }
 
   /// Brightness-invariant structure in the art/title, aligned for hand jitter.
@@ -231,7 +243,7 @@ class FrameQualityGate {
     if (previous == null ||
         (mode == CaptureMode.precision
             ? sample.difference(previous) > 4.5
-            : sample.handheldDifference(previous) > 14)) {
+            : sample.handheldDifference(previous, inset: .12) > 14)) {
       _stableSince = null;
       return state = CaptureReadiness(
         CaptureSignal.yellow,

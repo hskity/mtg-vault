@@ -33,7 +33,7 @@ class QuickScanGate {
       _skippedReference ??= sample;
       final reference = _skippedReference;
       if (reference != null &&
-          (sample.handheldDifference(reference) > 26 ||
+          (sample.handheldDifference(reference, inset: .12) > 26 ||
               sample.structuralDifference(reference) > 18)) {
         _changedSince ??= now;
         if (now - _changedSince! >= const Duration(milliseconds: 320)) {
@@ -54,7 +54,8 @@ class QuickScanGate {
     }
     if (sample.brightness > 20 &&
         sample.brightness < 245 &&
-        (sample.handheldDifference(_reference!) > 26 || structural > 18)) {
+        (sample.handheldDifference(_reference!, inset: .12) > 26 ||
+            structural > 18)) {
       _cardChangedSince ??= now;
       if (now - _cardChangedSince! >=
           Duration(milliseconds: structural > 18 ? 160 : 320)) {
@@ -102,7 +103,7 @@ class QuickScanGate {
     }
     if (_changedCard ||
         sample.structuralDifference(_reference!) > 18 ||
-        sample.handheldDifference(_reference!) > 14) {
+        sample.handheldDifference(_reference!, inset: .12) > 14) {
       waitReason = 'visual_change';
       return true;
     }
