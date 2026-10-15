@@ -4,6 +4,7 @@ import '../data/official_images.dart';
 import '../data/edition_library.dart';
 import '../data/local_catalog.dart';
 import 'scan_profile.dart';
+import 'printed_name_index.dart';
 import 'standard_print_policy.dart';
 import '../data/scryfall_client.dart';
 import '../domain/card_print.dart';
@@ -61,8 +62,9 @@ class Recognition {
 }
 
 class PrintResolver {
-  const PrintResolver(this.api);
+  const PrintResolver(this.api, {this.printedNames});
   final ScryfallClient api;
+  final PrintedNameIndex? printedNames;
 
   bool _nameAgrees(String? name, CardPrint card) {
     if (name == null || canonicalName(name).isEmpty) return false;
@@ -113,6 +115,86 @@ class PrintResolver {
           'Única impressão física em inglês verificada no catálogo completo.',
         ),
       ], uniquePrintVerified: true);
+    } on ResolutionSuperseded {
+      rethrow;
+    } catch (_) {
+      checkCurrent();
+      return null;
+    }
+  }
+
+  Future<Recognition?> _resolvePrintedIdentity(
+    PrintedIdentity identity,
+    CardEvidence evidence,
+    void Function() checkCurrent, {
+    LocalCatalog? catalog,
+    ScanProfile? profile,
+  }) async {
+    try {
+      List<CardPrint> all;
+      var stale = false;
+      if (catalog?.hasVerifiedCompleteOracle(identity.oracleId) == true) {
+        all = catalog!.printsForOracle(identity.oracleId);
+      } else {
+        final result = await api.searchPrints(
+          'oracleid:${identity.oracleId} lang:en',
+        );
+        checkCurrent();
+        all = result.value;
+        stale = result.stale;
+      }
+      checkCurrent();
+      if (all.isEmpty ||
+          all.any(
+            (c) =>
+                c.oracleId != identity.oracleId ||
+                c.language != 'en' ||
+                !c.isPaper,
+          ) ||
+          !all.any((c) => _nameAgrees(identity.englishName, c)))
+        return null;
+      if (!stale &&
+          !evidence.conflicting &&
+          !evidence.numberCorrected &&
+          evidence.setCode != null &&
+          evidence.number != null) {
+        final exact = all
+            .where(
+              (c) =>
+                  c.setCode == evidence.setCode &&
+                  canonicalNumber(c.collectorNumber) == evidence.number,
+            )
+            .toList();
+        if (exact.length == 1)
+          return Recognition([
+            PrintCandidate(
+              exact.single,
+              .97,
+              'Nome impresso associado à identidade em inglês; edição e número conferem.',
+            ),
+          ], exactEvidence: true);
+      }
+      if (profile == ScanProfile.rigorous &&
+          all.map((c) => c.id).toSet().length > 1) {
+        return Recognition(
+          [
+            for (final c in all.take(32))
+              PrintCandidate(
+                c,
+                .65,
+                'Identidade em inglês confirmada; confira a impressão no perfil rigoroso.',
+              ),
+          ],
+          stale: stale,
+          requireReview: true,
+        );
+      }
+      return _defaultFromComplete(
+        all,
+        evidence,
+        stale: stale,
+        identityVerified: true,
+      );
     } on ResolutionSuperseded {
       rethrow;
     } catch (_) {
@@ -397,6 +479,19 @@ class PrintResolver {
     checkCurrent();
     final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
     final local = library?.candidates(evidence) ?? <CardPrint>[];
+    final printed = evidence.name == null
+        ? null
+        : printedNames?.lookup(evidence.name!);
+    if (printed != null) {
+      final translated = await _resolvePrintedIdentity(
+        printed,
+        evidence,
+        checkCurrent,
+        catalog: catalog,
+        profile: profile,
+      );
+      if (translated != null) return translated;
+    }
     if (profile == ScanProfile.balanced || profile == ScanProfile.fast)
       return _resolvePractical(evidence, local, checkCurrent, catalog: catalog);
     if (local.isNotEmpty && !evidence.conflicting) {

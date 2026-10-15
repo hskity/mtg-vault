@@ -1,10 +1,12 @@
-# MTG Vault — Android 0.1.20
+# MTG Vault — Android 0.1.21
 
 Código do aplicativo MTG Vault, hospedado no repositório `card-scan`. O nome do repositório não altera o nome, a identificação ou os dados do aplicativo.
 
 Scanner Rápido com câmera, OCR Latin do ML Kit, consulta Scryfall, revisão de impressão e coleções SQLite. Perfis Rápido, Equilibrado e Rigoroso; tela acordada durante escaneamento ativo. Pausa, saída e revisão liberam a proteção de tela. Sessões pendentes são recuperáveis.
 
 ## Estado atual
+
+- **0.1.21+22**: reconhece nomes impressos em português e mantém o cadastro em inglês, por autorização do usuário. Índice local com25.972entradas de nomes, ligado à identidadeEN; edição única/básica continua dependendo do histórico completo e das regras do perfil. Inclui correções de títulos verificadas nas imagens oficiais de Acólito de Aclazotz e Lutador Malamet.219testesFlutter+3Python aprovados e analyze semproblemas. [Entrega021](docs/ENTREGA_021.md) e [origem dos nomes](docs/PRINTED_NAMES_021.md).
 
 - **0.1.20+21**: retira o refoco adicional por heurística e a espera fixa de450ms introduzidos na019 após piora de foco relatada noS22. Mantém foco inicial/toque, proteções de ciclo de vida, bordas reduzidas no modo na mão e diagnóstico passivo. [Notas da correção](docs/ENTREGA_020.md). 208testesaprovados/analyzesemproblemas; diagnóstico instalado noS22 e versão2021conferida. Main/tag enviados; Release comanexospendente pelo bloqueio administrativo do navegador. Validação física da nitidez ainda pendente.
 

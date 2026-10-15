@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "entries": [
+    {
+      "title": "Acólito de Aclazotz",
+      "english_name": "Acolyte of Aclazotz",
+      "oracle_id": "324d2aa8-6dea-4b0d-898d-1e52ed187565",
+      "source": "https://api.scryfall.com/cards/a519ec1e-6702-47e1-949d-4b126ff33cbc",
+      "image_source": "https://cards.scryfall.io/normal/front/a/5/a519ec1e-6702-47e1-949d-4b126ff33cbc.jpg?1782808672",
+      "image_sha256": "b9c8e98313c14ae3ec86d990f361e49c41ee7436f091673905f5e81eb8b7ff9c",
+      "verification": "Title visually checked on official PT image, 2026-10-15; name metadata differs."
+    },
+    {
+      "title": "Lutador Malamet",
+      "english_name": "Malamet Brawler",
+      "oracle_id": "06905dfb-b2df-4849-8848-fd3c964aa8c9",
+      "source": "https://api.scryfall.com/cards/a6efad36-172b-4a84-aa0b-cd7eafad0790",
+      "image_source": "https://cards.scryfall.io/normal/front/a/6/a6efad36-172b-4a84-aa0b-cd7eafad0790.jpg?1782807945",
+      "image_sha256": "868703a29434c7af8b0731ae2752734b96822c0bfb053a6d2966a49a25a4ed9c",
+      "verification": "Title visually checked on official PT image, 2026-10-15; name metadata differs."
+    }
+  ]
+}

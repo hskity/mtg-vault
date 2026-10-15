@@ -33,6 +33,7 @@ import '../../domain/scan_draft.dart';
 import '../../domain/card_print.dart';
 import 'session_review_screen.dart';
 import '../../recognition/frame_quality.dart';
+import '../../recognition/printed_name_index.dart';
 import '../../domain/collection_card.dart';
 import '../cards/search_screen.dart';
 import '../cards/recognition_screen.dart';
@@ -83,6 +84,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   late final _library = EditionLibrary(widget.store);
   ScanProfile _profile = ScanProfile.balanced;
   Uint8List? _pendingPhoto;
+  String? _pendingRecognizedName;
   bool _visualExperiment = false;
   bool _memoryFrames = true, _catalogEnabled = true, _memoryFaulted = false;
   bool _photoFallback = false;
@@ -122,6 +124,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   Duration _retryAfter = Duration.zero;
   FrameSample? _latestSample;
   final _quality = FrameQualityGate();
+  PrintedNameIndex? _printedNames;
   final _clock = Stopwatch()..start();
   late final _traceSession = 'scanner-${DateTime.now().microsecondsSinceEpoch}';
   ScanAttemptTrace? _traceFeedback, _traceStreamSample, _traceNextCapture;
@@ -175,6 +178,14 @@ class _ScannerScreenState extends State<ScannerScreen>
 
   Future<void> _initialize() async {
     try {
+      try {
+        _printedNames = await PrintedNameIndex.load();
+        _traceEvent('printed_names_ready', {
+          'aliases': _printedNames!.aliasCount,
+        });
+      } catch (_) {
+        /* Original recognition remains available. */
+      }
       try {
         final stored = await widget.store.readCache(
           'mtg-local:scanner:profile',
@@ -346,6 +357,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     final draft = ScanDraft(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       candidates: [],
+      recognizedName: _pendingRecognizedName,
       language: 'en',
       date: DateTime.now(),
       identity: [],
@@ -1081,6 +1093,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       _status = 'Capturando imagem…';
     });
     _pendingPhoto = null;
+    _pendingRecognizedName = null;
     File? original;
     if (widget.quick) _gate.probed(_clock.elapsed);
     try {
@@ -1155,7 +1168,10 @@ class _ScannerScreenState extends State<ScannerScreen>
                       'distance': match.distance,
                     });
                     final oracles = localVisual.map((c) => c.oracleId).toSet();
-                    final names = _catalog.namesFor(localVisual);
+                    final names = {
+                      ..._catalog.namesFor(localVisual),
+                      ...?_printedNames?.titlesFor(oracles),
+                    }.toList();
                     final all = oracles.length == 1
                         ? _catalog.printsForOracle(oracles.single)
                         : <CardPrint>[];
@@ -1224,6 +1240,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         return;
       }
       final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
+      _pendingRecognizedName = evidence.name;
       if (evidence.name != null)
         trace?.mark('name_hint', {
           'name': evidence.name!.substring(
@@ -1259,18 +1276,19 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (!current()) return;
       trace?.mark('visual_done');
       trace?.mark('lookup_start');
-      final recognition = await PrintResolver(widget.api)
-          .resolve(
-            reading,
-            deferVisualComparison: widget.quick,
-            stillCurrent: () =>
-                current() && resolutionTiming.elapsed < _profile.deadline,
-            profile: _profile,
-            library: _library,
-            catalog: _catalogEnabled ? _catalog : null,
-            visualCandidates: [...localVisual, ...legacyCandidates],
-          )
-          .timeout(_profile.deadline);
+      final recognition =
+          await PrintResolver(widget.api, printedNames: _printedNames)
+              .resolve(
+                reading,
+                deferVisualComparison: widget.quick,
+                stillCurrent: () =>
+                    current() && resolutionTiming.elapsed < _profile.deadline,
+                profile: _profile,
+                library: _library,
+                catalog: _catalogEnabled ? _catalog : null,
+                visualCandidates: [...localVisual, ...legacyCandidates],
+              )
+              .timeout(_profile.deadline);
       mark('scryfall');
       trace?.mark('candidates_ready', {
         'count': recognition.candidates.length,

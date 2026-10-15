@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../recognition/scan_telemetry.dart';
 import '../../recognition/print_resolver.dart';
+import '../../recognition/printed_name_index.dart';
 import '../collection/collection_picker.dart';
 import '../../data/official_images.dart';
 import '../../data/collection_store.dart';
@@ -353,6 +354,10 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
     final results = <String, Recognition>{};
     final updates = <ScanDraft>[];
     try {
+      PrintedNameIndex? printedNames;
+      try {
+        printedNames = await PrintedNameIndex.load();
+      } catch (_) {}
       for (var i = 0; i < pending.length; i++) {
         if (!mounted || _cancelChecks) return;
         final d = pending[i];
@@ -367,16 +372,17 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
               'Aplicando impressão básica ${i + 1}/${pending.length}…',
         );
         final timer = Stopwatch()..start();
-        final result = results[name] ??= await PrintResolver(widget.api)
-            .resolveDefaultName(
-              name,
-              stillCurrent: () =>
-                  mounted &&
-                  generation == _defaultGeneration &&
-                  !_cancelChecks &&
-                  timer.elapsed < const Duration(seconds: 15),
-            )
-            .timeout(const Duration(seconds: 15));
+        final result = results[name] ??=
+            await PrintResolver(widget.api, printedNames: printedNames)
+                .resolveDefaultName(
+                  name,
+                  stillCurrent: () =>
+                      mounted &&
+                      generation == _defaultGeneration &&
+                      !_cancelChecks &&
+                      timer.elapsed < const Duration(seconds: 15),
+                )
+                .timeout(const Duration(seconds: 15));
         if (!mounted || _cancelChecks) return;
         final chosen = result.suggestedPrint;
         if (chosen == null ||
