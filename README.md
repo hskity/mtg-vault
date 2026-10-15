@@ -6,7 +6,7 @@ Scanner Rápido com câmera, OCR Latin do ML Kit, consulta Scryfall, revisão de
 
 ## Estado atual
 
-- **0.1.19+20**: recuperação de foco limitada por estabilidade, luz e detalhe no centro; captura serializada com comandos de foco. Movimento apenas nas bordas pesa menos no modo na mão e no gatilho por luminância; comparação estrutural central e proteção contra duplicatas preservadas. [Notas e limites](docs/ENTREGA_019.md).
+- **0.1.19+20**: recuperação de foco limitada por estabilidade, luz e detalhe no centro; captura serializada com comandos de foco. Movimento apenas nas bordas pesa menos no modo na mão e no gatilho por luminância; comparação estrutural central e proteção contra duplicatas preservadas. [Notas e limites](docs/ENTREGA_019.md). APK de diagnóstico instalado noS22,210testes aprovados e analyze semproblemas; código/tag enviados. Release com anexos pendente pelo bloqueio administrativo do navegador.
 
 - **0.1.18+19**: múltiplos pacotes consultados em conjunto, índice por nome/identidade e atualização explícita pelo servidor. O aparelho baixa apenas pacotes novos/alterados; uma troca atômica conserva a base anterior se algo falhar.
 - Canal assinado e limites porarquivo/conjunto. Os JPEGs permanecem no servidor; o celular recebe vetores e metadados. A base017 permanece disponível. A confiança de completude vence e não transforma catálogo parcial em impressão única.

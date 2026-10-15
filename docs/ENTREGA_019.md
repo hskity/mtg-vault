@@ -16,7 +16,11 @@ Mediana captura→candidatos1335ms(n148),p953871ms; captura→carta mantida2434m
 Logs brutos ficam somente no notebook fora doGit. A validação física da019 e a comparação com pilhas controladas ainda estão pendentes.
 
 ## Validação e publicação
-210 testes Flutter aprovados (7 novos de foco/bordas/ciclo de vida), um teste opt-in do corpus não executado nesta alteração. Analyze sem problemas; regressões de fluxo contínuo/foto, qualidade, duplicatas, sessões e catálogo incluídas. APKs e instalação ainda em preparação; hashes e estado final serão registrados no checkpoint. Não declarar Release publicada sem conferir a página e anexos.
+210 testes Flutter aprovados (7 novos de foco/bordas/ciclo de vida), um teste opt-in do corpus não executado nesta alteração. Analyze sem problemas; regressões de fluxo contínuo/foto, qualidade, duplicatas, sessões e catálogo incluídas. APKs ARM64 normal e diagnóstico validados com appId original, versão0.1.19/code2020 e certificado original. Diagnóstico instalado noS22 com install-r/Success; versão2020 confirmada semdesinstalar/limpardados. Base do código/tag:1d0aec790c8319b9a295c5adfd30dc92b6723d60. Main/tag enviados e conferidos no remoto. A instalação original permaneceu registrada em07/10/2026. A permanência de cada coleção e do catálogo deve ser confirmada no uso, não foi extraído o banco privado.
+
+SHA256 normal: `482c98cf7ffed053ffd175e5e87876256644dd081e552313a9695f846c645ebc`. Diagnóstico: `b0a224206d6cbfff45b5412e75b70bb0f55878acb9b8d0569878a0f4902860fd`. Cada APK33606367bytes.
+
+**Pendente: publicação da Release com anexos.** A verificação administrativa do navegador impediu acessarForgejo. Não houve contorno com API/SSHadministrativo. GitSSH de envio de código funcionou no fluxo autorizado. Arquivos locais e guiaPUBLICAR_NO_FORGEJO.txt preparados na entrega0.1.19. Não declarar Release publicada sem conferir página/anexos.
 
 ## Próximo teste físico
 Comparar as mesmas cartas com superfície livre e com pilha, iluminação/distância constantes. Incluir cartas de mesma cor e repetições físicas intencionais. Observar intervalos e eventosAF, perdas e edições na revisão, sem inferir foco pela presença da mão. Não exigir100cartas antes dessa verificação curta.
