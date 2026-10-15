@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../data/official_images.dart';
 import '../data/edition_library.dart';
 import 'scan_profile.dart';
+import 'standard_print_policy.dart';
 import '../data/scryfall_client.dart';
 import '../domain/card_print.dart';
 import 'evidence.dart';
@@ -25,16 +26,18 @@ class Recognition {
     this.requireReview = false,
     this.deferredPrintCheck = false,
     this.uniquePrintVerified = false,
+    this.standardAssumed = false,
   });
   final List<PrintCandidate> candidates;
   final bool exactEvidence,
       stale,
       requireReview,
       deferredPrintCheck,
-      uniquePrintVerified;
+      uniquePrintVerified,
+      standardAssumed;
   final String? warning;
 
-  /// A suggestion needs a unique best printing by recognition evidence.
+  /// A suggestion needs a unique best printing by evidence or an explicit inventory default.
   /// Equal evidence stays unresolved, including treatments sharing the same art.
   CardPrint? get suggestedPrint {
     if (candidates.isEmpty || requireReview) return null;
@@ -117,6 +120,231 @@ class PrintResolver {
     }
   }
 
+  Future<Recognition> resolveDefaultName(
+    String name, {
+    bool Function()? stillCurrent,
+  }) => resolve(
+    OcrReading(name, [OcrLine(name, .05, .05)]),
+    profile: ScanProfile.balanced,
+    stillCurrent: stillCurrent,
+    deferVisualComparison: true,
+  );
+
+  // Tight OCR spelling repair is separate from arbitrary fuzzy identity matches.
+  bool _closeName(String name, CardPrint card) =>
+      card.recognitionNames.any((n) {
+        final a = canonicalName(name), b = canonicalName(n);
+        if (a == b) return true;
+        if (a.length < 8 || b.length < 8 || (a.length - b.length).abs() > 2)
+          return false;
+        var previous = List<int>.generate(b.length + 1, (i) => i);
+        for (var i = 0; i < a.length; i++) {
+          final next = List<int>.filled(b.length + 1, 0)..[0] = i + 1;
+          for (var j = 0; j < b.length; j++) {
+            final deletion = previous[j + 1] + 1, insertion = next[j] + 1;
+            final substitution = previous[j] + (a[i] == b[j] ? 0 : 1);
+            next[j + 1] = [
+              deletion,
+              insertion,
+              substitution,
+            ].reduce((x, y) => x < y ? x : y);
+          }
+          previous = next;
+        }
+        return previous.last <= 2 && previous.last / b.length <= .10;
+      });
+
+  Recognition _defaultFromComplete(
+    List<CardPrint> cards,
+    CardEvidence evidence, {
+    required bool stale,
+    bool identityVerified = false,
+  }) {
+    final byId = {
+      for (final c in cards.where((c) => c.isPaper && c.language == 'en'))
+        c.id: c,
+    };
+    final matching = byId.values
+        .where((c) => _nameAgrees(evidence.name, c))
+        .toList();
+    // A translated or slightly repaired printed name was checked on the named response.
+    final pool = matching.isNotEmpty
+        ? matching
+        : identityVerified
+        ? byId.values.toList()
+        : <CardPrint>[];
+    final oracles = pool.map((c) => c.oracleId).toSet();
+    final identified =
+        pool.isNotEmpty &&
+        oracles.length == 1 &&
+        RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(oracles.single);
+    if (!stale && identified) {
+      final unique = pool.length == 1;
+      final chosen = unique
+          ? pool.single
+          : StandardPrintPolicy.choose(
+              pool,
+              preferredSet: evidence.conflicting ? null : evidence.setCode,
+            );
+      if (chosen != null) {
+        final ordered = [chosen, ...pool.where((c) => c.id != chosen.id)];
+        return Recognition(
+          [
+            for (final c in ordered)
+              PrintCandidate(
+                c,
+                c.id == chosen.id ? (unique ? .97 : .90) : .60,
+                c.id == chosen.id
+                    ? unique
+                          ? 'Única impressão do nome identificado no catálogo completo.'
+                          : 'Impressão básica assumida pela preferência do usuário; edição física não lida.'
+                    : 'Outra impressão disponível para alterar na revisão.',
+              ),
+          ],
+          uniquePrintVerified: unique,
+          standardAssumed: !unique,
+          warning: unique
+              ? 'Impressão única no catálogo.'
+              : 'Impressão básica assumida; você pode alterar.',
+        );
+      }
+    }
+    return Recognition(
+      [
+        for (final c in byId.values)
+          PrintCandidate(c, .55, 'Identidade ou edição precisa de escolha.'),
+      ],
+      stale: stale,
+      requireReview: true,
+      warning: stale
+          ? 'Catálogo vencido; confira a impressão.'
+          : 'Confira a identidade ou escolha uma impressão.',
+    );
+  }
+
+  Future<Recognition> _resolvePractical(
+    CardEvidence evidence,
+    List<CardPrint> local,
+    void Function() checkCurrent,
+  ) async {
+    final name = evidence.name;
+    if (name == null) return const Recognition([], requireReview: true);
+    // A reliable footer outranks the default, including an explicitly read variant.
+    if (!evidence.conflicting &&
+        !evidence.numberCorrected &&
+        evidence.setCode != null &&
+        evidence.number != null) {
+      try {
+        final exact = await api.exactPrint(
+          evidence.setCode!,
+          evidence.number!,
+          'en',
+        );
+        checkCurrent();
+        final c = exact.value;
+        if (!exact.stale &&
+            c != null &&
+            c.isPaper &&
+            c.language == 'en' &&
+            _nameAgrees(name, c)) {
+          return Recognition([
+            PrintCandidate(c, .97, 'Nome, edição e número concordam.'),
+          ], exactEvidence: true);
+        }
+      } on ResolutionSuperseded {
+        rethrow;
+      } catch (_) {
+        checkCurrent();
+      }
+    }
+    // A local edition is incomplete: fetch the complete identity before choosing a base.
+    final localMatches = local
+        .where((c) => c.language == 'en' && _nameAgrees(name, c))
+        .toList();
+    if (localMatches.isNotEmpty &&
+        localMatches.map((c) => c.oracleId).toSet().length == 1) {
+      try {
+        final all = await api.searchPrints(
+          'oracleid:${localMatches.first.oracleId} lang:en',
+        );
+        checkCurrent();
+        if (all.value.every((c) => c.oracleId == localMatches.first.oracleId))
+          return _defaultFromComplete(all.value, evidence, stale: all.stale);
+      } on ResolutionSuperseded {
+        rethrow;
+      } catch (_) {
+        checkCurrent();
+      }
+    }
+    final safeName = name.replaceAll('"', '').replaceAll('\\', '');
+    ScryfallResult<List<CardPrint>>? found;
+    try {
+      // Do not restrict the identity search with a possibly misread footer set.
+      found = await api.searchPrints('"$safeName" lang:en');
+      checkCurrent();
+      final matching = found.value
+          .where((c) => c.isPaper && c.language == 'en' && _nameAgrees(name, c))
+          .toList();
+      if (matching.length == 1) {
+        // A name search can be narrower than the Oracle identity (faces/aliases).
+        // Prove a singleton through the complete identity query, without requiring OCR footer agreement.
+        final all = await api.searchPrints(
+          'oracleid:${matching.single.oracleId} lang:en',
+        );
+        checkCurrent();
+        if (all.value.every((c) => c.oracleId == matching.single.oracleId))
+          return _defaultFromComplete(
+            all.value,
+            evidence,
+            stale: found.stale || all.stale,
+          );
+        return Recognition([
+          for (final c in found.value)
+            PrintCandidate(c, .55, 'Catálogo de identidade inconsistente.'),
+        ], requireReview: true);
+      }
+      if (matching.isNotEmpty)
+        return _defaultFromComplete(found.value, evidence, stale: found.stale);
+    } on ResolutionSuperseded {
+      rethrow;
+    } catch (_) {
+      checkCurrent();
+    }
+    try {
+      final named = await api.fuzzyName(name);
+      checkCurrent();
+      final identity = named.value;
+      if (identity != null) {
+        final all = await api.searchPrints(
+          'oracleid:${identity.oracleId} lang:en',
+        );
+        checkCurrent();
+        final verified =
+            _nameAgrees(name, identity) || _closeName(name, identity);
+        if (all.value.every((c) => c.oracleId == identity.oracleId))
+          return _defaultFromComplete(
+            all.value,
+            evidence,
+            stale: named.stale || all.stale,
+            identityVerified: verified,
+          );
+      }
+    } on ResolutionSuperseded {
+      rethrow;
+    } catch (_) {
+      checkCurrent();
+    }
+    return Recognition(
+      [
+        for (final c in found?.value ?? local)
+          PrintCandidate(c, .35, 'Candidato não confirmado.'),
+      ],
+      requireReview: true,
+      stale: found?.stale ?? false,
+      warning: 'Identidade não confirmada; use a busca manual.',
+    );
+  }
+
   Future<Recognition> resolve(
     OcrReading reading, {
     bool deferVisualComparison = false,
@@ -134,6 +362,8 @@ class PrintResolver {
     checkCurrent();
     final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
     final local = library?.candidates(evidence) ?? <CardPrint>[];
+    if (profile == ScanProfile.balanced || profile == ScanProfile.fast)
+      return _resolvePractical(evidence, local, checkCurrent);
     if (local.isNotEmpty && !evidence.conflicting) {
       final complete =
           evidence.name != null &&

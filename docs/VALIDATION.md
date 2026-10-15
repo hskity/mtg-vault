@@ -188,3 +188,6 @@ Footercúbicogray preserva pixels4casos eJPEGdo input632x883; benchmarknotebook 
 Diagnóstico separa footerprepare/arquivo/native; MTG_LEGACY_FOOTER=true permitecaminho antigo paraA/B.
 Coletor registra quedadeUSB/reconecta/replaydeduplicado; Androidbuffer limitado podeperderlinhas.
 Semnova validaçãofísicado015/Bolha; catálogo/motorvisualantesOCR/distribuição permanecementregas seguintes.
+
+## 0.1.16 —15/10/2026
+Suíte completa166testesaprovados; mais2regressõesDowninTheValley nosperfisRápido/Equilibrado,total168distintos.23testespolíticafinalpassaram,37revisão/domínio/legacy e27regressõespassaram, incluídosnototal. Análisefinalsemissues. Nenhumtestefísico016concluído; teste015emRESULTADO_TESTE_015.md. Não confundirimpressãoassumidapreferidacomediçãolida. Chave/schema/OCR/câmera/perfis/cache/redepreservados.

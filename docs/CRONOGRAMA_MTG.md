@@ -38,3 +38,6 @@ Pendências/preview/inglês/unicidade/rodapé/coletor implementados e validados 
 ## Primeira entrega015concluída
 
 Pendências/preview/inglês/unicidade/rodapé/coletor implementados e validados emLinux.145testesapp+7tools, APKnormal+diagnóstico/fontes/chavepreservada. Retstefísico pendente; entregas2–3 catálogo/visual/distribuição continuamplanejadas.
+
+## Ajuste após teste0.1.15 —15/10/2026
+Usuário reforçou preferência por básica e impressão única. Correção0.1.16 descrita emENTREGA_016.md, comorigemassumidavisível e açãoexplícitapara pendentes antigos. Rigoroso eacabamento mantidos; catálogo/visual continuamabertos. Resultados0.1.15 emRESULTADO_TESTE_015.md; Delver<1min comDownignorada, precisão/ediçõesnãoconfirmadas.

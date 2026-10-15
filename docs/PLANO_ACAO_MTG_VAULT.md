@@ -148,3 +148,6 @@ Pontos de trabalho: `lib/domain/scan_draft.dart`; `lib/domain/card_print.dart`; 
 ## Execução da primeira entrega —0.1.15
 
 Ordens1–2implementadas:pendências/preview/EN/unicidade/faces/rodapé. Coletorresiliente e145testesapp+7toolsaprovados; APKnormal/diagnóstico efontesvalidados. Benchmarkprepnotebook~71,5%menorcommesmoJPEG;S22/precisão físicapendente. Ordens3–6continuamabertas; não afirmar conclusão do projeto inteiro.
+
+## Ajuste após teste0.1.15 —15/10/2026
+Usuário reforçou preferência por básica e impressão única. Correção0.1.16 descrita emENTREGA_016.md, comorigemassumidavisível e açãoexplícitapara pendentes antigos. Rigoroso eacabamento mantidos; catálogo/visual continuamabertos. Resultados0.1.15 emRESULTADO_TESTE_015.md; Delver<1min comDownignorada, precisão/ediçõesnãoconfirmadas.

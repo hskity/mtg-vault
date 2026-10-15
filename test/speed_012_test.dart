@@ -27,14 +27,14 @@ class CountReprints extends FakeApi {
 
 void main() {
   test(
-    'Equilibrado completo não bloqueia captura em consulta de reimpressões; confirmação fica protegida',
+    'Equilibrado completo aceita rodapé exato; pendências antigas continuam protegidas',
     () async {
       final api = CountReprints();
       final result = await PrintResolver(
         api,
       ).resolve(reading('C 149 M11 EN'), profile: ScanProfile.balanced);
       expect(api.checks, 0);
-      expect(result.deferredPrintCheck, true);
+      expect(result.deferredPrintCheck, false);
       expect(result.suggestedPrint!.id, 'original');
       final draft = ScanDraft(
         id: 'a',

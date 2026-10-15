@@ -129,7 +129,13 @@ void main() {
               identity: [],
               date: DateTime.now(),
               photo: thumb,
-              inferred: !result.exactEvidence,
+              inferred:
+                  !result.exactEvidence &&
+                  !result.uniquePrintVerified &&
+                  !result.standardAssumed,
+              printChoiceBasis: result.standardAssumed
+                  ? 'standard_assumed'
+                  : null,
               needsPrintCheck: result.deferredPrintCheck,
             );
             if (d.unresolved)
@@ -158,8 +164,8 @@ void main() {
               'rss': ProcessInfo.currentRss,
             });
           }
-          expect(identified, 90);
-          expect(unresolved, 20);
+          expect(identified, 100);
+          expect(unresolved, 10);
           expect(errors, 10);
           await store.close();
           store = await CollectionStore.open(

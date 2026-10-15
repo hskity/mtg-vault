@@ -1,0 +1,8 @@
+0.1.16+17 / versionCode2017; ARM64 exclusivo; min24/target36; br.com.henrique.mtg_vault.
+Certificado SHA256298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397 em ambos; APKs verificam assinatura v2.
+Plugins câmera/SQLite/OCR/registrador Flutter conferidos no mapping e nas classes DEX de cada variante. AOT contém a nova origem de seleção; diagnóstico contém MTG_TRACE.
+168 testes Dart distintos aprovados:166suíte completa mais2Downadicionais;23políticafinal,37UI/domínio e27regressões incluídos. Análise semissues.
+OCR/geometria/gates/perfis/rede/cache/schema/chave preservados por comparação com base015. Nenhuma limpeza de dados ou troca de chave.
+Instalação diagnóstico install-r no S22 retornouSuccess; versão0.1.16/code2017 confirmada no aparelho. Não há reteste físico0.1.16 concluído.
+b08ec98abda42bd7773e9302f79f0bcd8bac88518879480455aea21cf39c4fb8  MTG_Vault_0.1.16_S22_ARM64.apk
+53cf13e893c1f5c13b626cfe7dd784787c115b2ca6c2f39b311688dd8732a18c  MTG_Vault_0.1.16_Diagnostico_S22_ARM64.apk

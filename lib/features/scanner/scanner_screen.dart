@@ -242,6 +242,15 @@ class _ScannerScreenState extends State<ScannerScreen>
       identity: identity,
       selected: selected,
       language: manual ? candidates.first.language : 'en',
+      printChoiceBasis: manual
+          ? 'manual'
+          : recognition.standardAssumed
+          ? 'standard_assumed'
+          : recognition.uniquePrintVerified
+          ? 'unique_catalogue'
+          : recognition.exactEvidence
+          ? 'exact_footer'
+          : null,
       recognizedName: reading == null
           ? null
           : CardEvidence.fromReading(reading, assumeEnglish: true).name,
@@ -250,6 +259,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       inferred:
           !manual &&
           !recognition.uniquePrintVerified &&
+          !recognition.standardAssumed &&
           (!recognition.exactEvidence ||
               recognition.candidates.length > 1 ||
               recognition.stale),
@@ -277,6 +287,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       trace.mark('draft_kept', {
         'print_id': draft.selected?.id,
         'inferred': draft.inferred,
+        'print_choice_basis': draft.printChoiceBasis,
         'needs_print_check': draft.needsPrintCheck,
         'engine_ready': draft.ready,
       });
@@ -1094,6 +1105,11 @@ class _ScannerScreenState extends State<ScannerScreen>
         'suggested_print_id': recognition.suggestedPrint?.id,
         'exact_evidence': recognition.exactEvidence,
         'unique_print_verified': recognition.uniquePrintVerified,
+        'standard_assumed': recognition.standardAssumed,
+        'evidence_set': evidence.setCode,
+        'evidence_number': evidence.number,
+        'evidence_conflicting': evidence.conflicting,
+        'evidence_number_corrected': evidence.numberCorrected,
         'stale': recognition.stale,
         'needs_print_check': recognition.deferredPrintCheck,
         'require_review': recognition.requireReview,
@@ -1750,7 +1766,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                                   subtitle: Text(
                                     _drafts.last.selected == null
                                         ? 'Edição não identificada — revisar'
-                                        : '${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
+                                        : '${_drafts.last.printChoiceBasis == 'standard_assumed' ? 'Básica assumida · ' : ''}${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
                                   ),
                                   onTap: _busy
                                       ? null

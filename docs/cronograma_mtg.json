@@ -80,5 +80,13 @@
     "tests_distinct": 145,
     "tools_tests": 7,
     "next": "S22/casos/fotoBolha eentregas2–3"
+  },
+  "entrega_016": {
+    "version": "0.1.16+17",
+    "status": "APKs compilados/validados; diagnóstico instalado no S22; publicação em andamento",
+    "tests_distinct": 168,
+    "physical_retest": "pendente",
+    "scope": "impressão única e básica com origem explícita; ação de recuperação de pendências",
+    "next": "catálogo compacto e busca visual local"
   }
 }

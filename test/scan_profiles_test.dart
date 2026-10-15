@@ -5,20 +5,21 @@ import 'recognition_test.dart' show FakeApi, reading;
 
 void main() {
   test(
-    'Rápido não afirma evidência verificada quando não investiga reimpressões',
+    'Rápido e Equilibrado aceitam rodapé exato sem criar pendência de reimpressões',
     () async {
       final api = FakeApi(reprints: true);
       final fast = await PrintResolver(
         api,
       ).resolve(reading('C 149 M11 EN'), profile: ScanProfile.fast);
       expect(fast.candidates, hasLength(1));
-      expect(fast.exactEvidence, false);
-      expect(fast.warning, isNotNull);
+      expect(fast.exactEvidence, true);
+      expect(fast.deferredPrintCheck, false);
+      expect(fast.standardAssumed, false);
       final balanced = await PrintResolver(
         api,
       ).resolve(reading('C 149 M11 EN'), profile: ScanProfile.balanced);
       expect(balanced.candidates, hasLength(1));
-      expect(balanced.deferredPrintCheck, true);
+      expect(balanced.deferredPrintCheck, false);
       expect(balanced.exactEvidence, true);
       api.close();
     },

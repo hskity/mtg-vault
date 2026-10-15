@@ -71,3 +71,6 @@ Prioridade: separar/otimizar preparo+OCRextra de rodapé (maiorcustoobservado). 
 ## Plano integrado de execução
 
 Solicitado14/10/2026: PLANO_ACAO_MTG_VAULT.md cobre todaesta lista, com matriz de aceitação, entregas incrementais, métricas, preservação/rollback e dependências externas. Prioridade: correção daspendências/regras e rodapé; depoiscatálogo/visual local. Documentação do plano não marca os itens como implementados.
+
+## Ajuste após teste0.1.15 —15/10/2026
+Usuário reforçou preferência por básica e impressão única. Correção0.1.16 descrita emENTREGA_016.md, comorigemassumidavisível e açãoexplícitapara pendentes antigos. Rigoroso eacabamento mantidos; catálogo/visual continuamabertos. Resultados0.1.15 emRESULTADO_TESTE_015.md; Delver<1min comDownignorada, precisão/ediçõesnãoconfirmadas.

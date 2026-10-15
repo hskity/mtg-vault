@@ -1,0 +1,18 @@
+# 0.1.16 — investigação e política de impressão básica
+
+2026-10-15T08:55:52.031320+00:00
+Usuário confirma teste015finalizado, velocidade boa, excesso de pendências e solicita priorizar versão básica e única. Coleta encerrada e deduplicada:35tentativas,18guardadas,6duplicadasrejeitadas,7notfound,3empty,1cancelada; nenhuma pronta na captura. MedianaOCR1097,209ms(n35),footer535,107ms(n33),lookup682,9ms(n31). Semcommit/revisãoconcluída; semverdadefísica poritem. Diferentescartas/condiçõesda014, nãoatribuirpercentualcausal. Base015comGit preservada embase_015_antes_016.zip. Investigaraliases, campos de variante, conflitosOCR e singleton. Implementar política solicitada com origem assumida visível, nomes ambíguos/manualrigoroso preservados; semdescartar ouconverter silenciosamente rascunhos antigos. Publicar016comcódigo+APKs sealterarversão, chavepreservada.
+
+Antes de validação ampla: política prática nosperfisEquilibrado/Rápido comrodapéexatoprioritário, consulta globalantes desingleton e básicaassumidacomorigemvisível. Rigoroso/legadosmantêmrevisão. Açãoexplícitaemlotepara pendentes comsaveatômico,preservafoto/foil/manuais. DadosoficiaisreaisconfirmamAttercop/Rollúnicos eMaster77/Bilbo33básicos. UniversesBeyondnãoépromo/tratamento; whitelistapenasdessemarcador.37testesfocadosaprovados,incloffline/stale/truncated/Oracleinconsistente/rollback. Próximo:suítecompleta,análise,buildsassinados016+17 epublicaçãoobrigatória. UsuáriopodetestandocomparativoDelver; nãoinstalarouinterferirsemconclusãodessecomparativo.
+
+Antes de validaçãofinal/compilação: suíteampla162passaram+3expectativaslegadasfalharam; expectativas ajustadas à preferênciaautorizada e27regressõespassaram.21testespolíticafinalaprovados incluindo cancelamento;37UI/domínio/recoverypassaram. Análisefinalsemissues. Repetirsuíteampla166apósajustespararegistrolimpofinal, então compilarambos016+17/code2017. NenhumaalteraçãoaoOCR/câmera nesta correção. Usuário relatouDelver<1min; aguardandoseincluiu20eedicões, semcomparação deacuráciaatéresposta.
+
+Antes do build016:166suítecompletaaprovados+2Downadicionais=168distintos.23políticafinalaprovados,37UI/domínio/recoverypassaram,27regressõespassaram;análisesemissues. ChaveSHA256f753ce4c4d12f63aa9abbc4d0939bbd37f4f28e82f9549d5d2bd63bb637d3fb5. Código016+17, gerarAPKdiagnóstico primeiro e preservarantesnormal, validarassinatura/versão/plugins. Usuário já concluiuDelvercomparativo; autorizada instalaçãoforteste mantida, semlimparsessões.
+
+APKdiagnóstico016compilado,certificadopreservado,manifest2017/016/ARM64 epluginsmappingverificados;AOTcontémMTG_TRACE eorigemstandard_assumed. PreservadoAPK/mappingantesbuildnormal.
+
+ComparativoDelverfinalizado:usuáriorelata<1min,DowninTheValleyignorada; ediçõesevariantesnãoconfirmadas. Downoficialconsulta completa1impressãoHOB124,mais2testesperfilpassam(total168). Iniciadainstalação016diagnósticosobre2016cominstall-r, semdowngrade/reset; verificarSuccess/versãoantesdeafirmarinstalado.
+
+APKs finais normal+diagnóstico validados2017/016/ARM64,assinaturav2/certificadopreservado eclassesDEXdosplugins. Install-rdiagnósticoSuccess sobre2016. Hashesem entrega_0.1.16/SHA256_APKS_016.txt; código168testesaprovado,fontefuncionalinalteradaapósbuild. Próximo:publicarmain/tagRelease, confirmarphoneversão eprepararcoletanova semmisturar015encerrada.
+
+S22confirmouversionName0.1.16/versionCode2017, semreset. Preparandopublicação:README,notas168testes,checks efixtures públicos; logsbrutos/hardwareidentifiers/chaves foraGit.

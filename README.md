@@ -1,4 +1,4 @@
-# MTG Vault — Android 0.1.15
+# MTG Vault — Android 0.1.16
 
 Código do aplicativo MTG Vault, hospedado no repositório `card-scan`. O nome do repositório não altera o nome, a identificação ou os dados do aplicativo.
 
@@ -6,17 +6,14 @@ Scanner Rápido com câmera, OCR Latin do ML Kit, consulta Scryfall, revisão de
 
 ## Estado atual
 
-- **0.1.15+16**: revisão mostra quais cartas estão pendentes, motivos e ações, com filtro e correção explícita de acabamento. Edição incerta aparece como sugestão.
-- Novas leituras automáticas assumem inglês; faces e aliases são indexados. Impressão única exige prova global completa e fresca, preservando revisão nos casos ambíguos.
-- Preparo do rodapé OCR otimizado com equivalência de pixels/JPEG nos casos de regressão. Caminho anterior disponível para comparação; diagnóstico separa preparo, arquivo e OCR nativo.
-- Cache e controle de rede da 0.1.14, perfis Rápido/Equilibrado/Rigoroso e tela acordada durante escaneamento permanecem.
-- 145 testes Dart distintos verificados (143 na suíte completa e dois adicionais de UI), sete testes Python e análise sem issues. Android ARM64, minSDK24, targetSDK36.
+- **0.1.16+17**: Rápido e Equilibrado atribuem a impressão única após consulta completa ou priorizam a básica quando só a identidade está resolvida. Rodapé exato tem prioridade sobre o padrão; escolhas assumidas ficam visíveis e podem ser alteradas.
+- Ação **Aplicar impressão básica às pendentes** resolve rascunhos existentes sem apagar fotos, alterar acabamento ou sobrescrever escolhas manuais. Rigoroso mantém a revisão estrita.
+- OCR otimizado da0.1.15, inglês nas novas leituras, rede/cache da0.1.14 e tela acordada durante escaneamento permanecem.
+- Teste físico0.1.15: medianaOCR1,10s(n35),18leiturasguardadas e nenhuma pronta na captura. O usuário relatou ganho de velocidade, mas pendências de versão; [resultados e limites](docs/RESULTADO_TESTE_015.md).0.1.16 ainda requer reteste físico.
 
-No notebook, a mediana de preparação isolada do rodapé foi de 1,008 s para 0,287 s. Isso não mede o ganho total do scanner no S22. Atualização 0.1.14 → 0.1.15 de diagnóstico instalada por USB sem desinstalação em 15/10/2026; teste físico de velocidade e acerto ainda pendente. Sessões de 100+ cartas e causas de degradação continuam sujeitas a medição; nenhum vazamento ou limite de 16 cartas foi demonstrado.
+[Baixar APKs e fontes da0.1.16](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.16). Acesso pela rede do servidor, com autenticação no repositório privado. [Entrega](docs/ENTREGA_016.md), [plano](docs/PLANO_ACAO_MTG_VAULT.md), [cronograma](docs/CRONOGRAMA_MTG.md), [publicação obrigatória de versões](docs/PUBLICACAO_VERSOES.md).
 
-[Baixar a versão 0.1.15 e os APKs](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.15). O acesso depende da rede do servidor e de autenticação no repositório privado.
-
-Documentos atuais: [entrega e limites](docs/ENTREGA_015.md), [validações](docs/APK_015_CHECKS.txt), [plano de ação](docs/PLANO_ACAO_MTG_VAULT.md), [cronograma](docs/CRONOGRAMA_MTG.md) e [publicação de versões](docs/PUBLICACAO_VERSOES.md). Catálogo compacto e motor visual antes do OCR seguem nas próximas entregas. Documentos antigos são históricos.
+O catálogo compacto e o motor visual antes de OCR continuam nas próximas entregas. Não foi demonstrado vazamento ou limite de16cartas. Documentos de versões anteriores são históricos.
 
 ## Preparar Linux e compilar
 

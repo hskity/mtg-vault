@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../recognition/scan_telemetry.dart';
+import '../../recognition/print_resolver.dart';
 import '../collection/collection_picker.dart';
 import '../../data/official_images.dart';
 import '../../data/collection_store.dart';
@@ -32,6 +33,7 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
   bool _busy = false, _checking = false, _cancelChecks = false;
   String _checkStatus = "";
   bool _onlyPending = false;
+  int _defaultGeneration = 0;
   void _setOnlyPending(bool value) => setState(() {
     _onlyPending = value;
     _selected.clear();
@@ -138,6 +140,7 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
     if (card != null && mounted)
       await _edit(draft, () {
         draft.selected = card;
+        draft.printChoiceBasis = 'manual';
         if (!draft.candidates.any((c) => c.id == card.id))
           draft.candidates.add(card);
         draft.etched = false;
@@ -331,6 +334,112 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
     }
   }
 
+  bool _canApplyDefault(ScanDraft d) =>
+      d.printChoiceBasis != 'manual' &&
+      (d.selected == null || d.inferred || d.needsPrintCheck);
+
+  Future<void> _applyDefaults({ScanDraft? target}) async {
+    if (_busy) return;
+    final pending = _drafts
+        .where(
+          (d) => _canApplyDefault(d) && (target == null || d.id == target.id),
+        )
+        .toList();
+    setState(() {
+      _busy = _checking = true;
+      _cancelChecks = false;
+    });
+    final generation = ++_defaultGeneration;
+    final results = <String, Recognition>{};
+    final updates = <ScanDraft>[];
+    try {
+      for (var i = 0; i < pending.length; i++) {
+        if (!mounted || _cancelChecks) return;
+        final d = pending[i];
+        final names = d.candidates.map((c) => c.name).toSet();
+        final name =
+            d.recognizedName ??
+            d.selected?.name ??
+            (names.length == 1 ? names.single : null);
+        if (name == null || name.trim().isEmpty) continue;
+        setState(
+          () => _checkStatus =
+              'Aplicando impressão básica ${i + 1}/${pending.length}…',
+        );
+        final timer = Stopwatch()..start();
+        final result = results[name] ??= await PrintResolver(widget.api)
+            .resolveDefaultName(
+              name,
+              stillCurrent: () =>
+                  mounted &&
+                  generation == _defaultGeneration &&
+                  !_cancelChecks &&
+                  timer.elapsed < const Duration(seconds: 15),
+            )
+            .timeout(const Duration(seconds: 15));
+        if (!mounted || _cancelChecks) return;
+        final chosen = result.suggestedPrint;
+        if (chosen == null ||
+            result.stale ||
+            (!result.standardAssumed &&
+                !result.uniquePrintVerified &&
+                !result.exactEvidence))
+          continue;
+        final updated = ScanDraft.fromRow(d.toRow())
+          ..selected = chosen
+          ..inferred = false
+          ..needsPrintCheck = false
+          ..language = 'en'
+          ..printChoiceBasis = result.standardAssumed
+              ? 'standard_assumed'
+              : result.uniquePrintVerified
+              ? 'unique_catalogue'
+              : 'exact_footer';
+        updated.candidates
+          ..clear()
+          ..addAll(result.candidates.map((c) => c.card));
+        updates.add(updated);
+      }
+      if (!mounted || _cancelChecks) return;
+      // Atomic persistence before replacing UI state. Photos/finish and manual choices stay intact.
+      await widget.store.saveScanDrafts(updates);
+      if (!mounted) return;
+      setState(() {
+        for (final d in updates) {
+          final index = _drafts.indexWhere((old) => old.id == d.id);
+          if (index >= 0) _drafts[index] = d;
+          ScanTelemetry.emit('review_default_applied', {
+            'draft_id': d.id,
+            'print_id': d.selected?.id,
+            'print_choice_basis': d.printChoiceBasis,
+            'engine_ready': d.ready,
+          });
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${updates.length} leituras atualizadas. Impressões básicas assumidas ficam identificadas; confira acabamentos pendentes.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted)
+        showError(
+          context,
+          'Não foi possível aplicar as impressões básicas. As leituras foram preservadas.',
+        );
+    } finally {
+      _defaultGeneration++;
+      if (mounted)
+        setState(() {
+          _pruneSelection();
+          _busy = _checking = false;
+          _checkStatus = '';
+        });
+    }
+  }
+
   Future<void> _verifyPrints({ScanDraft? target}) async {
     if (_busy) return;
     final groups = <String, List<ScanDraft>>{};
@@ -485,6 +594,12 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                 child: const Text('Cancelar verificação'),
               ),
             ],
+            if (_drafts.any(_canApplyDefault))
+              TextButton.icon(
+                onPressed: _busy ? null : _applyDefaults,
+                icon: const Icon(Icons.auto_fix_high),
+                label: const Text('Aplicar impressão básica às pendentes'),
+              ),
             if (_selected.isNotEmpty)
               TextButton(
                 onPressed: _busy ? null : _batch,
@@ -557,6 +672,14 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                                           ? 'Edição não identificada · ${d.candidates.length} possibilidades'
                                           : '${card!.setName}\n${card.setCode.toUpperCase()} · #${card.collectorNumber}',
                                     ),
+                                    if (d.printChoiceBasis ==
+                                        'standard_assumed')
+                                      const Text(
+                                        'Impressão básica assumida · edição física não lida',
+                                      ),
+                                    if (d.printChoiceBasis ==
+                                        'unique_catalogue')
+                                      const Text('Impressão única no catálogo'),
                                     for (final reason in d.pendingReasons)
                                       Text(
                                         reason.label,
@@ -592,6 +715,13 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                                       : 'Alterar edição',
                                 ),
                               ),
+                              if (_canApplyDefault(d))
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _applyDefaults(target: d),
+                                  child: const Text('Usar impressão básica'),
+                                ),
                               if (d.needsPrintCheck && d.selected != null)
                                 TextButton(
                                   onPressed: _busy

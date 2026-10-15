@@ -1,0 +1,248 @@
+{
+  "Attercop": [
+    {
+      "id": "81263d5d-e402-4813-9458-161112da27ab",
+      "oracle_id": "45d652c4-188e-4f00-acdd-1be014922cbc",
+      "name": "Attercop",
+      "set": "hob",
+      "set_name": "The Hobbit",
+      "collector_number": "116",
+      "lang": "en",
+      "games": [
+        "paper",
+        "mtgo",
+        "arena"
+      ],
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "promo": false,
+      "variation": false,
+      "border_color": "black",
+      "full_art": false,
+      "promo_types": [
+        "universesbeyond"
+      ],
+      "set_type": "expansion",
+      "released_at": "2026-08-14"
+    }
+  ],
+  "Roll-Roll-Roll-Roll": [
+    {
+      "id": "a2e4099e-86bd-461f-87fa-7f7850ae7eec",
+      "oracle_id": "aa913409-7a7a-4e74-82ff-7ff8195585ad",
+      "name": "Roll-Roll-Roll-Roll",
+      "set": "hob",
+      "set_name": "The Hobbit",
+      "collector_number": "54",
+      "lang": "en",
+      "games": [
+        "paper",
+        "mtgo",
+        "arena"
+      ],
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "promo": false,
+      "variation": false,
+      "border_color": "black",
+      "full_art": false,
+      "frame_effects": [
+        "enchantment"
+      ],
+      "promo_types": [
+        "universesbeyond"
+      ],
+      "set_type": "expansion",
+      "released_at": "2026-08-14"
+    }
+  ],
+  "The Master of Lake-town": [
+    {
+      "id": "3788ada6-34a9-41af-a31c-2d090550e503",
+      "oracle_id": "89c3c81b-8960-4f79-b2ec-f13560058071",
+      "name": "The Master of Lake-town",
+      "set": "hob",
+      "set_name": "The Hobbit",
+      "collector_number": "77",
+      "lang": "en",
+      "games": [
+        "paper",
+        "mtgo",
+        "arena"
+      ],
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "promo": false,
+      "variation": false,
+      "border_color": "black",
+      "full_art": false,
+      "frame_effects": [
+        "legendary"
+      ],
+      "promo_types": [
+        "universesbeyond"
+      ],
+      "set_type": "expansion",
+      "released_at": "2026-08-14"
+    },
+    {
+      "id": "d36d9c58-2bfe-418c-8512-fc4a3f229535",
+      "oracle_id": "89c3c81b-8960-4f79-b2ec-f13560058071",
+      "name": "The Master of Lake-town",
+      "set": "hob",
+      "set_name": "The Hobbit",
+      "collector_number": "297",
+      "lang": "en",
+      "games": [
+        "paper",
+        "mtgo"
+      ],
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "promo": false,
+      "variation": false,
+      "border_color": "black",
+      "full_art": false,
+      "frame_effects": [
+        "legendary",
+        "extendedart"
+      ],
+      "promo_types": [
+        "universesbeyond"
+      ],
+      "set_type": "expansion",
+      "released_at": "2026-08-14"
+    }
+  ],
+  "Bilbo, Thief in the Night": [
+    {
+      "id": "484c7f83-8339-4ae1-8350-68ce1f7d05a3",
+      "oracle_id": "72a9a85d-7cfc-4b3c-82db-9d35be6c0982",
+      "name": "Bilbo, Thief in the Night",
+      "set": "hob",
+      "set_name": "The Hobbit",
+      "collector_number": "33",
+      "lang": "en",
+      "games": [
+        "paper",
+        "mtgo",
+        "arena"
+      ],
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "promo": false,
+      "variation": false,
+      "border_color": "black",
+      "full_art": false,
+      "frame_effects": [
+        "legendary"
+      ],
+      "promo_types": [
+        "universesbeyond"
+      ],
+      "set_type": "expansion",
+      "released_at": "2026-08-14"
+    },
+    {
+      "id": "dda07973-ed78-4f50-8794-f5cbfc6e8975",
+      "oracle_id": "72a9a85d-7cfc-4b3c-82db-9d35be6c0982",
+      "name": "Bilbo, Thief in the Night",
+      "set": "hob",
+      "set_name": "The Hobbit",
+      "collector_number": "219",
+      "lang": "en",
+      "games": [
+        "paper",
+        "mtgo"
+      ],
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "promo": false,
+      "variation": false,
+      "border_color": "borderless",
+      "full_art": false,
+      "frame_effects": [
+        "legendary",
+        "showcase"
+      ],
+      "promo_types": [
+        "universesbeyond"
+      ],
+      "set_type": "expansion",
+      "released_at": "2026-08-14"
+    },
+    {
+      "id": "c0c313d6-5a76-459d-9db1-9491c57861fe",
+      "oracle_id": "72a9a85d-7cfc-4b3c-82db-9d35be6c0982",
+      "name": "Bilbo, Thief in the Night",
+      "set": "hob",
+      "set_name": "The Hobbit",
+      "collector_number": "255",
+      "lang": "en",
+      "games": [
+        "paper"
+      ],
+      "finishes": [
+        "foil"
+      ],
+      "promo": false,
+      "variation": false,
+      "border_color": "borderless",
+      "full_art": false,
+      "frame_effects": [
+        "legendary",
+        "showcase"
+      ],
+      "promo_types": [
+        "surgefoil",
+        "universesbeyond"
+      ],
+      "set_type": "expansion",
+      "released_at": "2026-08-14"
+    }
+  ],
+  "Down in the Valley": [
+    {
+      "id": "c8aa5179-475b-4cc8-b21e-205b475eb4cf",
+      "oracle_id": "e3491542-569e-48a8-b625-fa7c4aa2792a",
+      "name": "Down in the Valley",
+      "set": "hob",
+      "set_name": "The Hobbit",
+      "collector_number": "124",
+      "lang": "en",
+      "games": [
+        "paper",
+        "mtgo",
+        "arena"
+      ],
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "promo": false,
+      "variation": false,
+      "border_color": "black",
+      "full_art": false,
+      "frame_effects": [
+        "enchantment"
+      ],
+      "promo_types": [
+        "universesbeyond"
+      ],
+      "set_type": "expansion",
+      "released_at": "2026-08-14"
+    }
+  ]
+}
