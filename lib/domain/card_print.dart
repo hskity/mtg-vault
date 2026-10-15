@@ -16,21 +16,35 @@ class CardPrint {
 
   final Map<String, dynamic> raw;
   String get id => raw['id'] as String? ?? '';
-  String get oracleId => raw['oracle_id'] as String? ?? '';
+  String get oracleId {
+    final id = raw['oracle_id'] as String?;
+    if (id != null && id.isNotEmpty) return id;
+    final ids = faces.map((f) => f['oracle_id']).whereType<String>().toSet();
+    return ids.length == 1 ? ids.single : '';
+  }
+
   String get name => raw['name'] as String? ?? '';
   String get displayName =>
       raw['printed_name'] as String? ?? raw['flavor_name'] as String? ?? name;
-  Set<String> get recognitionNames => {
-    name,
-    displayName,
-    if (raw['flavor_name'] is String) raw['flavor_name'] as String,
-    ...faces.expand(
-      (f) => [
-        for (final field in ['name', 'printed_name', 'flavor_name'])
-          if (f[field] is String) f[field] as String,
-      ],
-    ),
-  };
+  Set<String> get recognitionNames {
+    final names = <String>{
+      name,
+      displayName,
+      if (raw['flavor_name'] is String) raw['flavor_name'] as String,
+      ...faces.expand(
+        (f) => [
+          for (final field in ['name', 'printed_name', 'flavor_name'])
+            if (f[field] is String) f[field] as String,
+        ],
+      ),
+    };
+    return {
+      ...names,
+      for (final value in names)
+        ...value.split(' // ').where((n) => n.isNotEmpty),
+    };
+  }
+
   String get setName => raw['set_name'] as String? ?? '';
   String get setCode => raw['set'] as String? ?? '';
   String get collectorNumber => raw['collector_number'] as String? ?? '';

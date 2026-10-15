@@ -669,7 +669,7 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                                     ),
                                     Text(
                                       d.selected == null
-                                          ? 'Edição não identificada · ${d.candidates.length} possibilidades'
+                                          ? 'Edição não identificada · ${d.candidates.length} sugestões'
                                           : '${card!.setName}\n${card.setCode.toUpperCase()} · #${card.collectorNumber}',
                                     ),
                                     if (d.printChoiceBasis ==

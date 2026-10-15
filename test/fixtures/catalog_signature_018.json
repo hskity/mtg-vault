@@ -1,0 +1,8 @@
+{
+  "public_key": "QLHIUCssyAYqK41CiqbwP1EwOuoq10Wr1HEfWTrj9hs=",
+  "manifest": {
+    "format": 2,
+    "payload": "{\"channel\":\"mtg-retail-en\",\"sequence\":1,\"created_utc\":\"2020-01-01T00:00:00Z\",\"expires_utc\":\"2020-01-08T00:00:00Z\",\"description\":\"Éowyn — referência pública\",\"packages\":[{\"id\":\"interop\",\"path\":\"catalogs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json.gz\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bytes\":1,\"unpacked_bytes\":1,\"cards\":1,\"references\":0}]}",
+    "signature": "VaLTBe9C42CtwJRg7Kp5vcOMKJmw6Bmzp16vqHv+XKoql2jxoC/cW6w6xyBKmJbbrPUZz/xCbIJLXtm2CbycBA=="
+  }
+}

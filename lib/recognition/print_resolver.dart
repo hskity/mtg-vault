@@ -191,7 +191,7 @@ class PrintResolver {
         final ordered = [chosen, ...pool.where((c) => c.id != chosen.id)];
         return Recognition(
           [
-            for (final c in ordered)
+            for (final c in ordered.take(32))
               PrintCandidate(
                 c,
                 c.id == chosen.id ? (unique ? .97 : .90) : .60,
@@ -206,13 +206,15 @@ class PrintResolver {
           standardAssumed: !unique,
           warning: unique
               ? 'Impressão única no catálogo.'
+              : pool.length > 32
+              ? 'Impressão básica assumida; até 32 sugestões na revisão. Use a pesquisa para outras edições.'
               : 'Impressão básica assumida; você pode alterar.',
         );
       }
     }
     return Recognition(
       [
-        for (final c in byId.values)
+        for (final c in byId.values.take(32))
           PrintCandidate(c, .55, 'Identidade ou edição precisa de escolha.'),
       ],
       stale: stale,

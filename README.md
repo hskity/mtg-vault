@@ -1,4 +1,4 @@
-# MTG Vault — Android 0.1.17
+# MTG Vault — Android 0.1.18
 
 Código do aplicativo MTG Vault, hospedado no repositório `card-scan`. O nome do repositório não altera o nome, a identificação ou os dados do aplicativo.
 
@@ -6,15 +6,12 @@ Scanner Rápido com câmera, OCR Latin do ML Kit, consulta Scryfall, revisão de
 
 ## Estado atual
 
-- **0.1.17+18, pré-lançamento**: detector de troca compara estrutura da arte e título, com compensação de luz e pequenos deslocamentos. Câmera permanece ativa durante a leitura; apenas o quadro recente é analisado, sem fila de OCR. Foto continua como alternativa automática e pode ser escolhida nos ajustes.
-- Recorte/conversão nativos em memória evitam arquivo e JPEG no caminho de OCR. O catálogo visual sugere candidatos antes da leitura; título confirma identidade. Rodapé é aprofundado quando necessário, preservando distinção entre impressão básica assumida e impressão identificada.
-- Catálogo inicial de **20 identidades / 59 impressões físicas em inglês / 70 referências**,195759bytes. Cobertura explícita do lote observado, sem alegação de catálogo completo de Magic. Outros nomes seguem pelo OCR/busca online. Atualizações por arquivo, com SHA256, verificação oficial e substituição atômica.
-- Regras0.1.16 de impressão única/básica, pendências com motivos, inglês automático, controle de duplicação e tela acordada permanecem. A preferência pela básica não comprova a edição física.
-- Validações emLinux e referências públicas descritas na [entrega0.1.17](docs/ENTREGA_017.md). Ganho, aquecimento e acurácia no S22 ainda dependem do teste físico;20 emmenosde1min permanece meta.
+- **0.1.18+19**: múltiplos pacotes consultados em conjunto, índice por nome/identidade e atualização explícita pelo servidor. O aparelho baixa apenas pacotes novos/alterados; uma troca atômica conserva a base anterior se algo falhar.
+- Canal assinado e limites porarquivo/conjunto. Os JPEGs permanecem no servidor; o celular recebe vetores e metadados. A base017 permanece disponível. A confiança de completude vence e não transforma catálogo parcial em impressão única.
+- Recorte inicial preparado:12011impressões físicas em inglês dos últimos dois anos (15/10/2024–15/10/2026), semSecretLair/promos/tokens;12245imagens. Histórico de35604impressões/7168identidades para conferir unicidade, sem baixar todos osJPEGs antigos. Pacotes novos:12,83MB compactados no celular; imagens:1,11GB no servidor. O catálogo017 é preservado.
+- Câmera contínua/OCR emmemória, fallback àfoto, tela acordada, pendências visíveis, inglês e regras de básica/única/exata/foil mantidos. O ganho físico e a precisão noS22 ainda exigem reteste; não houve demonstração de vazamento ou limite de16cartas.
 
-[Baixar APKs e fontes da0.1.17](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.17). Repositório privado, acessível na rede do servidor. [Plano de validação](docs/PROXIMOS_GANHOS_APOS_016.md), [cronograma](docs/CRONOGRAMA_MTG.md), [publicação de versões](docs/PUBLICACAO_VERSOES.md).
-
-Para distribuir imagens/pacotes no mesmo servidor do Forgejo, veja o [kit CasaOS](deploy/references/README.md). O serviço está preparado; a implantação no host ainda precisa ser validada. Não foi demonstrado vazamento de memória nem limite de16cartas.
+[Entrega0.1.18](docs/ENTREGA_018.md), [instalar biblioteca noCasaOS](deploy/references/ATUALIZACAO_018.md), [fontes0.1.18](http://192.168.15.4:3000/skity/card-scan/archive/v0.1.18.zip), [publicação obrigatória](docs/PUBLICACAO_VERSOES.md). Canal esperado após transferência: `http://192.168.15.4:8088/biblioteca/channel.json`. APKs prontos localmente; a criação daRelease/anexos e o envio da biblioteca dependem da recuperação do acesso automatizado ao navegador ou de ação manual, conforme [status018](docs/STATUS_018.md). Não considerar implantação concluída antes dessas etapas.
 
 ## Preparar Linux e compilar
 

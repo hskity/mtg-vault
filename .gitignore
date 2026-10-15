@@ -23,3 +23,9 @@ key.properties
 *.log
 __pycache__/
 *.pyc
+
+# Local catalog preparation and private publisher material
+/.venv-catalog/
+/.catalog-work/
+/.catalog-signing/
+*.key

@@ -1,55 +1,77 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../data/catalog_distribution.dart';
 import '../../data/local_catalog.dart';
 import '../../data/scryfall_client.dart';
 import '../shared/card_widgets.dart';
 
 class CatalogScreen extends StatefulWidget {
-  const CatalogScreen({super.key, required this.catalog, required this.api});
+  const CatalogScreen({
+    super.key,
+    required this.catalog,
+    required this.api,
+    this.distribution,
+  });
   final LocalCatalog catalog;
   final ScryfallClient api;
+  final CatalogDistribution? distribution;
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
 }
 
 class _CatalogScreenState extends State<CatalogScreen> {
   static const files = MethodChannel('br.com.henrique.mtg_vault/files');
+  late final sync = widget.distribution ?? CatalogDistribution(widget.catalog);
+  late final address = TextEditingController(text: sync.server);
   bool _busy = false, _cancel = false;
   String _status = '';
   @override
   void dispose() {
     _cancel = true;
+    address.dispose();
     super.dispose();
   }
 
-  Future<void> _import() async {
+  Future<void> _update({bool legacy = false}) async {
     setState(() {
       _busy = true;
       _cancel = false;
-      _status = 'Escolha o pacote baixado do notebook ou servidor.';
+      _status = legacy
+          ? 'Escolha o arquivo baixado.'
+          : 'Conectando ao servidor…';
     });
     try {
-      final bytes = await files.invokeMethod<Uint8List>('openCatalog');
-      if (bytes == null || !mounted || _cancel) return;
-      setState(
-        () =>
-            _status = 'Conferindo integridade e cobertura no catálogo oficial…',
-      );
-      await widget.catalog.importPackage(
-        bytes,
-        api: widget.api,
-        current: () => mounted && !_cancel,
-      );
+      if (legacy) {
+        final bytes = await files.invokeMethod<Uint8List>('openCatalog');
+        if (bytes == null || !mounted || _cancel) return;
+        setState(() => _status = 'Conferindo o pacote com o catálogo oficial…');
+        await sync.importLegacy(
+          bytes,
+          api: widget.api,
+          current: () => mounted && !_cancel,
+        );
+      } else {
+        await sync.synchronize(
+          address: address.text,
+          current: () => mounted && !_cancel,
+          progress: (done, total, downloaded) {
+            if (mounted)
+              setState(
+                () => _status =
+                    '$done/$total pacotes · ${(downloaded / 1024 / 1024).toStringAsFixed(1)} MB baixados',
+              );
+          },
+        );
+      }
       if (mounted)
         setState(
-          () => _status =
-              'Pacote atualizado. Suas coleções e leituras foram preservadas.',
+          () => _status = 'Base atualizada. Coleções e leituras preservadas.',
         );
     } catch (error) {
       if (mounted)
         showError(
           context,
-          _cancel ? 'Importação cancelada. Base anterior preservada.' : error,
+          _cancel ? 'Atualização cancelada. Base anterior preservada.' : error,
         );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -65,37 +87,67 @@ class _CatalogScreenState extends State<CatalogScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            '${c.identityCount} cartas · ${c.cards.length} impressões · ${c.referenceCount} referências',
+            '${c.identityCount} cartas · ${c.cards.length} impressões no histórico · ${c.referenceCount} referências',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 12),
           Text(
-            'Pacote: ${c.version}\n${c.fresh ? 'Dados recentes' : 'Atualização recomendada'}',
+            '${c.packageCount} pacotes consultados em conjunto · ${c.fresh ? 'verificação recente' : 'atualização recomendada'}',
           ),
-          const SizedBox(height: 12),
+          if (sync.installedBytes > 0)
+            Text(
+              '${(sync.installedBytes / 1024 / 1024).toStringAsFixed(1)} MB de pacotes no aparelho',
+            ),
+          if (sync.lastWarning.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(sync.lastWarning),
+            ),
+          const SizedBox(height: 16),
           const Text(
-            'Esta base cobre as cartas declaradas no pacote. Outras cartas continuam usando OCR e busca online. A imagem sugere candidatos; nome e detalhes ajudam a escolher a impressão.',
+            'Servidor de referências',
+            style: TextStyle(fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 12),
+          TextField(
+            controller: address,
+            enabled: !_busy,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Endereço do servidor',
+              hintText: CatalogDistribution.defaultServer,
+            ),
+          ),
+          const SizedBox(height: 8),
           const Text(
-            'O pacote inicial acompanha o aplicativo. Pacotes novos podem ser preparados no notebook e distribuídos pelo servidor, sem enviar suas fotos. Limite por pacote: 32 MB; o cache de imagens permanece limitado separadamente.',
+            'Na mesma rede do servidor, baixe os índices compactos. As imagens completas ficam no servidor. Somente pacotes novos ou alterados são transferidos; não enviamos suas fotos.',
           ),
           FilledButton.icon(
-            onPressed: _busy ? null : _import,
-            icon: const Icon(Icons.file_open),
-            label: const Text('Importar pacote de referência'),
+            onPressed: _busy ? null : () => _update(),
+            icon: const Icon(Icons.sync),
+            label: const Text('Verificar e atualizar pelo servidor'),
           ),
           if (_busy) ...[
             const LinearProgressIndicator(),
             TextButton(
               onPressed: () => setState(() => _cancel = true),
-              child: const Text('Cancelar importação'),
+              child: const Text('Cancelar atualização'),
             ),
           ],
           Text(_status),
+          const Divider(height: 32),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : () => _update(legacy: true),
+            icon: const Icon(Icons.file_open),
+            label: const Text('Importar arquivo da versão anterior'),
+          ),
           const SizedBox(height: 12),
           const Text(
-            'Importação incompleta ou inválida preserva a base anterior. Suas coleções, acabamentos e escolhas manuais não são substituídos pelo catálogo.',
+            'Atualizações são aplicadas ao conjunto inteiro. Se faltar um pacote, a assinatura não conferir ou a transferência falhar, a base anterior continua ativa. Suas coleções e escolhas manuais não são substituídas.',
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'O recorte de imagens não prova impressão única. O histórico completo em inglês dessas identidades é verificado separadamente. Cartas fora da cobertura continuam pelo OCR e busca online.',
           ),
         ],
       ),

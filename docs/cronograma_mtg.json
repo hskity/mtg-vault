@@ -55,7 +55,7 @@
       "criteria": "Escolher pelo ganho em cartas corretas/min e p95, incluindo revisão; gerar APK/fontes/checkpoint; servidor/motor visual só com justificativa e decisão externa quando necessária"
     }
   ],
-  "next_edit_request": "Concluir A/B no S22 e implantação do kitCasaOS, ampliar cobertura e calibrar limiares conforme cartas físicas",
+  "next_edit_request": "Concluir implantação018 e medir A/B/S22 com edições físicas conferidas",
   "next_edit_requests": [
     "Assumir inglês (en) no scanner sem inferência automática de idioma.",
     "Assumir a impressão padrão quando houver uma única impressão comprovada para a carta identificada.",
@@ -66,10 +66,10 @@
   "active_action_plan_created_local_date": "2026-10-14",
   "active_action_plan_status": "Implementações0.1.17 prontas e validadasLinux; validação física e implantação externa pendentes",
   "ordered_next_actions": [
-    "Reconectar S22 e instalar0.1.17diagnóstico sem limpar dados",
-    "Conferir20impressões físicas e comparar leitura contínua/local ligados e desligados",
-    "Implantar kitCasaOS em pasta dedicada e validarHTTP no servidor",
-    "Ampliar cobertura/calibrar limiares com novos dados; depois sessão100+ e consolidação"
+    "Enviar pasta biblioteca aoCasaOS/public e publicar Release018 comAPKs/hashes",
+    "NoS22, usar Verificar e atualizar pelo servidor para instalar16pacotes novos",
+    "Testar20cartas porcor/emordemvariada,conferirnome/edição/foil e totais atérevisão/salvamento",
+    "Validarsessão100+ semreset,memória/aquecimento e calibrar limiarescomresultados"
   ],
   "delivery_015": {
     "version": "0.1.15+16",
@@ -102,5 +102,22 @@
     },
     "phone_status": "Ausente noUSB na verificação final; não atualizado",
     "release_url": "http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.17"
+  },
+  "entrega_018": {
+    "version": "0.1.18+19",
+    "status": "Código/APKs/base preparados e validados; transferênciaCasaOS e Release/anexos bloqueadas pelo navegador",
+    "tests_flutter": 203,
+    "corpus_benchmark_tests": 1,
+    "tests_native": 5,
+    "tests_python": 10,
+    "visual_prints": 12011,
+    "identities": 7168,
+    "metadata_prints": 35604,
+    "references": 12245,
+    "image_bytes": 1106719851,
+    "package_bytes": 12830591,
+    "packages": 16,
+    "physical_retest": "pendente",
+    "next": "Concluir upload da pasta biblioteca, publicar anexos018 e testar o catálogo no S22"
   }
 }

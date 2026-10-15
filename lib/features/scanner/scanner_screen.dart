@@ -1,6 +1,7 @@
 import '../../data/official_images.dart';
 import '../../data/edition_library.dart';
 import '../../data/local_catalog.dart';
+import '../../data/catalog_distribution.dart';
 import '../../recognition/memory_capture.dart';
 import 'catalog_screen.dart';
 import '../../data/api_cache.dart';
@@ -85,6 +86,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   bool _photoFallback = false;
   CameraFrame? _latestFrame;
   late final _catalog = LocalCatalog(widget.store);
+  late final _distribution = CatalogDistribution(_catalog);
   bool get _useMemory =>
       _memoryFrames && !_memoryFaulted && _ocr.supportsMemoryFrames;
   String? _lastGateReason;
@@ -182,7 +184,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           );
         await _library.load();
         await _visual.load(_library);
-        await _catalog.load();
+        await _distribution.load();
       } catch (_) {
         /* Optional local metadata. */
       }
@@ -1105,16 +1107,13 @@ class _ScannerScreenState extends State<ScannerScreen>
                     final oracles = localVisual.map((c) => c.oracleId).toSet();
                     final names = _catalog.namesFor(localVisual);
                     final all = oracles.length == 1
-                        ? _catalog.cards.values
-                              .where((c) => c.oracleId == oracles.single)
-                              .toList()
+                        ? _catalog.printsForOracle(oracles.single)
                         : <CardPrint>[];
                     return MemoryReadPlan(
                       titleNames: names,
                       singleVerifiedPrint:
-                          _catalog.verified &&
                           all.length == 1 &&
-                          _catalog.completeOracles.contains(
+                          _catalog.hasVerifiedCompleteOracle(
                             all.single.oracleId,
                           ),
                     );
@@ -1577,6 +1576,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                               builder: (_) => CatalogScreen(
                                 catalog: _catalog,
                                 api: widget.api,
+                                distribution: _distribution,
                               ),
                             ),
                           );

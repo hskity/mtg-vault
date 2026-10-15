@@ -87,12 +87,79 @@ class LocalCatalog {
   Map<String, Set<String>> aliases = {};
   Set<String> completeOracles = {};
   bool _verified = false;
+  DateTime? _trustedUntil;
+  List<LocalCatalog> _children = [];
+  Map<String, Set<String>> _names = {};
+  Map<String, List<CardPrint>> _byOracle = {};
+  final Map<String, LocalCatalog> _proofs = {};
+  int get packageCount =>
+      _children.isEmpty ? (ready ? 1 : 0) : _children.length;
+  void trustSignedSnapshotUntil(DateTime expiry) {
+    _trustedUntil = expiry;
+    _verified = true;
+  }
+
+  void _index() {
+    _names = {};
+    _byOracle = {};
+    for (final card in cards.values) {
+      (_byOracle[card.oracleId] ??= []).add(card);
+    }
+    for (final e in aliases.entries) {
+      for (final name in e.value) {
+        (_names[canonicalName(name)] ??= {}).add(e.key);
+      }
+    }
+  }
+
+  /// Merge once outside capture. References are shared, not copied per frame.
+  void activatePackages(List<LocalCatalog> packages) {
+    if (packages.isEmpty) throw const FormatException('Nenhum pacote válido.');
+    final mergedCards = <String, CardPrint>{};
+    final mergedAliases = <String, Set<String>>{};
+    final mergedRefs = <String, _Reference>{};
+    final mergedProofs = <String, LocalCatalog>{};
+    for (final p in packages) {
+      mergedCards.addAll(p.cards);
+      for (final a in p.aliases.entries) {
+        (mergedAliases[a.key] ??= {}).addAll(a.value);
+      }
+      for (final r in p._references) {
+        mergedRefs['${r.id}:${base64Encode(r.vector)}'] = r;
+      }
+      for (final oracle in p.completeOracles) {
+        if (p.verified) mergedProofs[oracle] = p;
+      }
+    }
+    if (mergedCards.length > 120000 || mergedRefs.length > 40000) {
+      throw const FormatException('Cobertura excede o orçamento do aparelho.');
+    }
+    _proofs
+      ..clear()
+      ..addAll(mergedProofs);
+    _children = List.of(packages);
+    cards = mergedCards;
+    aliases = mergedAliases;
+    _references = mergedRefs.values.toList();
+    completeOracles = _proofs.keys.toSet();
+    version = '${packages.length} pacotes';
+    created = packages
+        .map((p) => p.created)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    _index();
+  }
+
   List<_Reference> _references = [];
   bool get ready => cards.isNotEmpty;
-  bool get fresh =>
-      DateTime.now().difference(created) <= const Duration(days: 7) &&
-      created.isBefore(DateTime.now().add(const Duration(days: 1)));
-  bool get verified => _verified && fresh;
+  bool get fresh => _children.isNotEmpty
+      ? _children.any((p) => p.verified)
+      : _trustedUntil != null
+      ? DateTime.now().isBefore(_trustedUntil!)
+      : DateTime.now().difference(created) <= const Duration(days: 7) &&
+            created.isBefore(DateTime.now().add(const Duration(days: 1)));
+  bool get verified => _children.isNotEmpty
+      ? _children.any((p) => p.verified)
+      : _verified && fresh;
   int get identityCount => cards.values.map((c) => c.oracleId).toSet().length;
   int get referenceCount => _references.length;
   Future<Directory> _folder() async =>
@@ -154,6 +221,7 @@ class LocalCatalog {
         throw const FormatException('Referência visual inconsistente.');
       catalog._references.add(_Reference(id, vector));
     }
+    catalog._index();
     return catalog;
   }
 
@@ -166,7 +234,15 @@ class LocalCatalog {
     completeOracles = other.completeOracles;
     _verified = other._verified;
     _references = other._references;
+    _trustedUntil = other._trustedUntil;
+    _children = other._children;
+    _proofs
+      ..clear()
+      ..addAll(other._proofs);
+    _index();
   }
+
+  void adoptPrepared(LocalCatalog prepared) => _replace(prepared);
 
   Future<void> load() async {
     try {
@@ -280,17 +356,29 @@ class LocalCatalog {
   }
 
   List<CardPrint> identity(String name) {
-    final target = canonicalName(name);
-    final oracles = aliases.entries
-        .where((e) => e.value.any((n) => canonicalName(n) == target))
-        .map((e) => e.key)
-        .toSet();
-    if (oracles.length != 1 ||
-        !verified ||
-        !completeOracles.contains(oracles.single))
-      return [];
-    return cards.values.where((c) => c.oracleId == oracles.single).toList();
+    final oracles = _names[canonicalName(name)] ?? <String>{};
+    if (oracles.length != 1) return [];
+    final oracle = oracles.single;
+    if (_children.isNotEmpty) {
+      final proof = _proofs[oracle];
+      final trustedName = _children.any(
+        (p) =>
+            p.verified &&
+            (p._names[canonicalName(name)]?.contains(oracle) ?? false),
+      );
+      return proof != null && proof.verified && trustedName
+          ? proof._byOracle[oracle] ?? []
+          : [];
+    }
+    if (!verified || !completeOracles.contains(oracle)) return [];
+    return _byOracle[oracle] ?? [];
   }
+
+  List<CardPrint> printsForOracle(String oracle) => _byOracle[oracle] ?? [];
+
+  bool hasVerifiedCompleteOracle(String oracle) => _children.isNotEmpty
+      ? _proofs[oracle]?.verified ?? false
+      : verified && completeOracles.contains(oracle);
 
   List<String> namesFor(Iterable<CardPrint> candidates) => {
     for (final c in candidates) ...aliases[c.oracleId] ?? c.recognitionNames,
