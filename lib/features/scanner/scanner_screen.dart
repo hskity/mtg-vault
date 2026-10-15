@@ -33,7 +33,6 @@ import '../../domain/scan_draft.dart';
 import '../../domain/card_print.dart';
 import 'session_review_screen.dart';
 import '../../recognition/frame_quality.dart';
-import '../../recognition/focus_recovery.dart';
 import '../../domain/collection_card.dart';
 import '../cards/search_screen.dart';
 import '../cards/recognition_screen.dart';
@@ -78,7 +77,6 @@ class _ScannerScreenState extends State<ScannerScreen>
   bool _busy = false, _torch = false, _routePaused = false, _foreground = true;
   bool _userPaused = false, _focusRequested = false;
   bool _focusing = false;
-  final _focusRecovery = FocusRecovery();
   Duration _lastQualityTrace = Duration.zero;
   bool _automatic = false;
   List<ScanDraft> _drafts = [];
@@ -649,7 +647,6 @@ class _ScannerScreenState extends State<ScannerScreen>
 
   Future<void> _openCamera() async {
     final generation = ++_generation;
-    _focusRecovery.reset();
     _focusing = false;
     _timer?.cancel();
     _monitoring = false;
@@ -851,25 +848,17 @@ class _ScannerScreenState extends State<ScannerScreen>
               });
               _traceStreamSample = null;
             }
-            final recoverFocus = _focusRecovery.observe(sample, now);
             if (ScanTelemetry.enabled &&
                 now - _lastQualityTrace >= const Duration(seconds: 1)) {
               _lastQualityTrace = now;
+              final interior = sample.focusInterior;
               _traceEvent('frame_quality', {
-                'detail': _focusRecovery.detail,
-                'contrast': _focusRecovery.contrast,
-                'brightness': _focusRecovery.brightness,
-                'focus_reason': _focusRecovery.reason,
+                'detail': interior.detail,
+                'contrast': interior.contrast,
+                'brightness': interior.brightness,
+                'focus_policy': 'initial_and_manual_only',
                 'gate_reason': _gate.waitReason,
               });
-            }
-            if (recoverFocus &&
-                !_busy &&
-                !_focusing &&
-                !_userPaused &&
-                !_routePaused &&
-                !_recovering) {
-              unawaited(_focusGuide(automatic: true));
             }
             final old = _quality.state;
             final state = _quality.observe(sample, now);
@@ -914,7 +903,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     }
   }
 
-  Future<void> _focusGuide({bool automatic = false}) async {
+  Future<void> _focusGuide() async {
     final camera = _camera;
     final viewport = _viewport;
     final guide = _guide;
@@ -929,17 +918,14 @@ class _ScannerScreenState extends State<ScannerScreen>
         _focusing)
       return;
     if (_busy || !camera.value.isStreamingImages) {
-      if (!automatic) {
-        _focusRequested = true;
-        if (mounted)
-          setState(() => _status = 'Foco solicitado; ajustando após a foto.');
-      }
+      _focusRequested = true;
+      if (mounted)
+        setState(() => _status = 'Foco solicitado; ajustando após a foto.');
       return;
     }
     _focusing = true;
-    _focusRecovery.requested(_clock.elapsed, automatic: automatic);
     _quality.reset();
-    _traceEvent('focus_request', {'automatic': automatic});
+    _traceEvent('focus_request', {'policy': 'initial_and_manual_only'});
     if (mounted) setState(() {});
     bool current() =>
         mounted &&
@@ -957,10 +943,11 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (!current()) return;
       await camera.setFocusPoint(point);
       if (!current()) return;
-      // Keep exposure stable on automatic retries; a manual tap meters both.
-      if (!automatic) await camera.setExposurePoint(point);
+      await camera.setExposurePoint(point);
       if (current())
-        _traceEvent('focus_command_done', {'automatic': automatic});
+        _traceEvent('focus_command_done', {
+          'policy': 'initial_and_manual_only',
+        });
     } catch (error) {
       if (current())
         _traceEvent('focus_command_failed', {
@@ -971,9 +958,6 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (generation == _generation && identical(camera, _camera)) {
         _focusing = false;
         _quality.reset();
-        // Platform completion is not proof of optical focus; wait for fresh frames.
-        _focusRecovery.settleUntil =
-            _clock.elapsed + const Duration(milliseconds: 450);
         if (mounted) setState(() {});
       }
     }
@@ -1028,7 +1012,6 @@ class _ScannerScreenState extends State<ScannerScreen>
     final guide = _guide;
     if (_busy ||
         _focusing ||
-        (automatic && _clock.elapsed < _focusRecovery.settleUntil) ||
         _userPaused ||
         _routePaused ||
         !_foreground ||
@@ -1062,7 +1045,7 @@ class _ScannerScreenState extends State<ScannerScreen>
             entryKind: _traceEntryKind,
           )
         : null;
-    trace?.mark('capture_start', {'automatic': automatic});
+    trace?.mark('capture_start', {'policy': 'initial_and_manual_only'});
     bool current() => _current(generation, session, attempt);
     final timing = Stopwatch()..start();
     var previousMs = 0;
