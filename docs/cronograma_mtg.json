@@ -83,10 +83,12 @@
   },
   "entrega_016": {
     "version": "0.1.16+17",
-    "status": "APKs compilados/validados; diagnóstico instalado no S22; publicação em andamento",
+    "status": "publicada no repositório; diagnóstico instalado no S22; reteste físico pendente",
     "tests_distinct": 168,
     "physical_retest": "pendente",
     "scope": "impressão única e básica com origem explícita; ação de recuperação de pendências",
-    "next": "catálogo compacto e busca visual local"
+    "next": "catálogo compacto e busca visual local",
+    "release_url": "http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.16",
+    "source_commit": "9c90662fc01c0a1235541083d79eec807daf8ec9"
   }
 }
