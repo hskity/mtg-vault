@@ -29,3 +29,6 @@ __pycache__/
 /.catalog-work/
 /.catalog-signing/
 *.key
+
+# Public reference JPEGs fetched only for opt-in native OCR validation
+/android/app/src/androidTest/assets/reference_022/

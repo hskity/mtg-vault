@@ -3,8 +3,9 @@ import 'ocr_service.dart';
 String canonicalNumber(String number) =>
     number.trim().toLowerCase().replaceFirst(RegExp(r'^0+(?=\d)'), '');
 
+final _nonNameCharacters = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 String canonicalName(String name) =>
-    name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9à-ÿ]'), '');
+    name.toLowerCase().replaceAll(_nonNameCharacters, '');
 
 class CardEvidence {
   const CardEvidence({
@@ -25,7 +26,8 @@ class CardEvidence {
     final titles = reading.lines
         .where(
           (line) =>
-              line.top < .18 && RegExp(r'[A-Za-zÀ-ÿ]{3}').hasMatch(line.text),
+              line.top < .18 &&
+              RegExp(r'[A-Za-zÀ-ÿ぀-ヿ㐀-䶿一-鿿]{2,}').hasMatch(line.text),
         )
         .toList();
     // Some alternate frames place the title below the usual top strip.
@@ -35,16 +37,18 @@ class CardEvidence {
                 (line) =>
                     line.top < .42 &&
                     line.left < .8 &&
-                    RegExp(r'[A-Za-zÀ-ÿ]{3}').hasMatch(line.text),
+                    RegExp(r'[A-Za-zÀ-ÿ぀-ヿ㐀-䶿一-鿿]{2,}').hasMatch(line.text),
               )
               .toList()
         : titles;
-    final title = fallbackTitles.isEmpty
-        ? null
-        : fallbackTitles.first.text
-              .replaceAll(RegExp(r'\{[^}]*\}'), '')
-              .replaceFirst(RegExp(r'\s+[0-9]+.*$'), '')
-              .trim();
+    final title =
+        reading.nameHint ??
+        (fallbackTitles.isEmpty
+            ? null
+            : fallbackTitles.first.text
+                  .replaceAll(RegExp(r'\{[^}]*\}'), '')
+                  .replaceFirst(RegExp(r'\s+[0-9]+.*$'), '')
+                  .trim());
     final lowerLines = reading.lines.where((line) => line.top > .72).toList();
     final footer =
         (lowerLines.isEmpty
@@ -53,7 +57,7 @@ class CardEvidence {
             .map((line) => line.text.toUpperCase())
             .join(' ');
     final codes = RegExp(
-      r'\b([A-Z0-9]{2,6})\s*[•·|—-]?\s+(EN|PT|ES|FR|DE|IT|JA|KO|RU|ZHS|ZHT)\b',
+      r'\b([A-Z0-9]{2,6})\s*[•·|—-]?\s+(EN|PT|ES|FR|DE|IT|JA|JP|KO|RU|ZHS|ZHT)\b',
     ).allMatches(footer).where((m) => !RegExp(r'^\d+$').hasMatch(m[1]!)).toList();
     final pairs = codes
         .map((m) => '${m[1]!.toLowerCase()}:${m[2]!.toLowerCase()}')
@@ -99,6 +103,7 @@ class CardEvidence {
             'de',
             'it',
             'ja',
+            'jp',
             'ko',
             'ru',
             'zhs',
@@ -119,9 +124,12 @@ class CardEvidence {
     if (pairs.isEmpty) standaloneSets.addAll(collectorSets);
     final languages = assumeEnglish
         ? <String>{}
-        : RegExp(
-            r'\b(EN|PT|ES|FR|DE|IT|JA|KO|RU|ZHS|ZHT)\b',
-          ).allMatches(footer).map((m) => m[1]!.toLowerCase()).toSet();
+        : RegExp(r'\b(EN|PT|ES|FR|DE|IT|JA|JP|KO|RU|ZHS|ZHT)\b')
+              .allMatches(footer)
+              .map(
+                (m) => m[1]!.toLowerCase() == 'jp' ? 'ja' : m[1]!.toLowerCase(),
+              )
+              .toSet();
     return CardEvidence(
       numberCorrected: corrected,
       name: title?.isEmpty == true ? null : title,

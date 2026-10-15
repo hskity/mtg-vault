@@ -16,7 +16,7 @@ import kotlin.math.*
 /** One image and one serial recognizer. No file/JPEG round trip for OCR. */
 class ScanImageProcessor(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private val worker = Executors.newSingleThreadExecutor()
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val engine = ScanOcrEngine()
     private var bitmap: Bitmap? = null
     private var handle = 0L
     @Volatile private var closed = false
@@ -56,30 +56,14 @@ class ScanImageProcessor(private val activity: Activity) : MethodChannel.MethodC
     private fun recognize(args: Map<*, *>): Map<String, Any> {
         require((args["handle"] as Number).toLong()==handle) { "Imagem substituída" }
         val source=bitmap ?: throw IllegalStateException("Imagem liberada")
-        val region=args["region"] as String
-        val top=when(region) { "title" -> 0.0; "footer" -> .73; "full" -> 0.0; else -> throw IllegalArgumentException("Região inválida") }
-        val fraction=when(region) { "title" -> .42; "footer" -> .27; else -> 1.0 }
-        val y=(source.height*top).toInt(); val h=max(1,min(source.height-y,(source.height*fraction).roundToInt()))
-        val crop=if(region=="full") source else Bitmap.createBitmap(source,0,y,source.width,h)
-        val enlarged=if(region=="footer" && crop.width<1400) Bitmap.createScaledBitmap(crop,min(1400,crop.width*2),max(1,h*min(1400,crop.width*2)/crop.width),true) else crop
-        try {
-            val started=SystemClock.elapsedRealtimeNanos()
-            val text=Tasks.await(recognizer.process(InputImage.fromBitmap(enlarged,0)))
-            val lines=text.textBlocks.flatMap { it.lines }.map { line ->
-                val box=line.boundingBox
-                mapOf("text" to line.text,"top" to (top+(box?.top ?: 0).toDouble()/enlarged.height*fraction),
-                    "left" to ((box?.left ?: 0).toDouble()/enlarged.width))
-            }
-            return mapOf("text" to text.text,"lines" to lines,"native_ms" to (SystemClock.elapsedRealtimeNanos()-started)/1_000_000.0)
-        } finally {
-            if(enlarged!==crop && enlarged!==source) enlarged.recycle()
-            if(crop!==source) crop.recycle()
-        }
+        return engine.recognize(source,args["region"] as String,
+            (args["rotation"] as? Number)?.toInt() ?: 0,args["script"] as? String ?: "latin")
     }
+
     fun close() {
         if(closed) return
         closed=true
-        worker.execute { clear(); recognizer.close() }
+        worker.execute { clear(); engine.close() }
         worker.shutdown()
     }
 }

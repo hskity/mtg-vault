@@ -25,7 +25,7 @@ class UnusedStore implements CollectionStore {
 class PreviewCamera extends CameraPlatform {
   final frames = StreamController<CameraImageData>.broadcast();
   final errors = StreamController<CameraErrorEvent>.broadcast();
-  int captures = 0;
+  int captures = 0, focusRequests = 0;
   @override
   Future<List<CameraDescription>> availableCameras() async => [
     const CameraDescription(
@@ -76,7 +76,10 @@ class PreviewCamera extends CameraPlatform {
   @override
   Future<void> setFocusMode(int id, FocusMode mode) async {}
   @override
-  Future<void> setFocusPoint(int id, Point<double>? point) async {}
+  Future<void> setFocusPoint(int id, Point<double>? point) async {
+    focusRequests++;
+  }
+
   @override
   Future<void> setExposurePoint(int id, Point<double>? point) async {}
   @override
@@ -163,6 +166,18 @@ void main() {
               (widget.decoration as BoxDecoration).border != null,
         );
         expect(tester.getSize(guide).height, greaterThan(280));
+        final portrait = tester.getRect(guide);
+        final focusRequests = camera.focusRequests;
+        await tester.tap(find.byTooltip('Carta deitada / Rooms'));
+        await tester.pumpAndSettle();
+        final landscape = tester.getRect(guide);
+        expect(landscape.width, greaterThan(landscape.height));
+        expect(landscape.center, portrait.center);
+        expect(camera.focusRequests, focusRequests);
+        expect(camera.captures, 0);
+        await tester.tap(find.byTooltip('Carta em pé'));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(guide), portrait);
         expect(
           tester.getRect(find.text('Capturar')).top,
           greaterThan(tester.getRect(guide).bottom),

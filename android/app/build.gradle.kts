@@ -14,7 +14,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testBuildType = "release"
+
     defaultConfig {
+        testInstrumentationRunner = "br.com.henrique.mtg_vault.ReferenceOcrRunner"
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "br.com.henrique.mtg_vault"
         // You can update the following values to match your application needs.
@@ -62,5 +65,6 @@ flutter {
 // Same bundled Latin model as the existing Flutter OCR plugin.
 dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
     testImplementation("junit:junit:4.13.2")
 }

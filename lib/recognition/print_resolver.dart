@@ -479,10 +479,61 @@ class PrintResolver {
     checkCurrent();
     final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
     final local = library?.candidates(evidence) ?? <CardPrint>[];
+    // A Japanese glyph correction needs independent, uncorrected set/number proof.
+    if (evidence.name != null &&
+        !evidence.conflicting &&
+        !evidence.numberCorrected &&
+        evidence.setCode != null &&
+        evidence.number != null) {
+      final candidates =
+          printedNames?.japaneseFooterCandidates(evidence.name!) ?? [];
+      if (candidates.isNotEmpty) {
+        try {
+          final exact = await api.exactPrint(
+            evidence.setCode!,
+            evidence.number!,
+            'en',
+          );
+          checkCurrent();
+          final card = exact.value;
+          if (!exact.stale &&
+              card != null &&
+              card.isPaper &&
+              card.language == 'en' &&
+              candidates.any((c) => c.oracleId == card.oracleId) &&
+              card.setCode == evidence.setCode &&
+              canonicalNumber(card.collectorNumber) == evidence.number) {
+            return resolve(
+              OcrReading(
+                reading.text,
+                reading.lines,
+                photo: reading.photo,
+                thumbnail: reading.thumbnail,
+                quality: reading.quality,
+                nameHint: candidates
+                    .firstWhere((c) => c.oracleId == card.oracleId)
+                    .englishName,
+              ),
+              deferVisualComparison: deferVisualComparison,
+              stillCurrent: stillCurrent,
+              profile: profile,
+              library: library,
+              catalog: catalog,
+              visualCandidates: visualCandidates,
+            );
+          }
+        } on ResolutionSuperseded {
+          rethrow;
+        } catch (_) {
+          checkCurrent();
+        }
+      }
+    }
     final printed = evidence.name == null
         ? null
         : printedNames?.lookup(evidence.name!);
-    if (printed != null) {
+    if (printed != null &&
+        canonicalName(printed.englishName) != canonicalName(evidence.name!)) {
       final translated = await _resolvePrintedIdentity(
         printed,
         evidence,

@@ -1,10 +1,12 @@
-# MTG Vault — Android 0.1.21
+# MTG Vault — Android 0.1.22
 
 Código do aplicativo MTG Vault, hospedado no repositório `card-scan`. O nome do repositório não altera o nome, a identificação ou os dados do aplicativo.
 
-Scanner Rápido com câmera, OCR Latin do ML Kit, consulta Scryfall, revisão de impressão e coleções SQLite. Perfis Rápido, Equilibrado e Rigoroso; tela acordada durante escaneamento ativo. Pausa, saída e revisão liberam a proteção de tela. Sessões pendentes são recuperáveis.
+Scanner Rápido com câmera, OCR Latin e japonês do ML Kit, consulta Scryfall, revisão de impressão e coleções SQLite. Perfis Rápido, Equilibrado e Rigoroso; tela acordada durante escaneamento ativo. Pausa, saída e revisão liberam a proteção de tela. Sessões pendentes são recuperáveis.
 
 ## Estado atual
+
+- **0.1.22+23**: títulos em duas linhas, retentativa limitada para texto girado e japonês, guia horizontal para Rooms. Índice EN/PT/JP com 100.945 entradas; cadastro permanece em inglês. Não altera o foco nem transforma uma variante ilegível em impressão confirmada. [Correção e validação](docs/ENTREGA_022.md). 228 testes Flutter,8Kotlin,3Python e analyze aprovados;15passagens nativas noS22 sobre6referências oficiais, com reprodução das6identidades. Diagnóstico instalado-r/code2023, assinatura original preservada. Reteste físico e Release com APKs pendentes; navegador bloqueado por verificação administrativa.
 
 - **0.1.21+22**: reconhece nomes impressos em português e mantém o cadastro em inglês, por autorização do usuário. Índice local com25.972entradas de nomes, ligado à identidadeEN; edição única/básica continua dependendo do histórico completo e das regras do perfil. Inclui correções de títulos verificadas nas imagens oficiais de Acólito de Aclazotz e Lutador Malamet.219testesFlutter+3Python aprovados e analyze semproblemas. [Entrega021](docs/ENTREGA_021.md) e [origem dos nomes](docs/PRINTED_NAMES_021.md). Diagnóstico instalado noS22 e versão2022conferida; main/tag sincronizados. Release comanexospendente pelo bloqueio administrativo do navegador. Reteste físico021pendente.
 

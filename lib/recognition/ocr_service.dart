@@ -26,11 +26,67 @@ class OcrReading {
     this.photo,
     this.thumbnail,
     this.quality,
+    this.nameHint,
   });
   final String text;
+  final String? nameHint;
   final List<OcrLine> lines;
   final Uint8List? photo, thumbnail;
   final FrameSample? quality;
+}
+
+typedef ReadingNameSelector = String? Function(OcrReading reading);
+
+bool _hasJapaneseHeader(OcrReading reading) => reading.lines.any(
+  (l) =>
+      l.top < .18 &&
+      RegExp(r'[\u3040-\u30ff\u4e00-\u9fff]{5,}').hasMatch(l.text),
+);
+
+Map<String, Object> prepareOcrTitle(Map<String, Object> input) {
+  final source = img.decodeJpg(input['bytes'] as Uint8List)!;
+  final title = img.copyCrop(
+    source,
+    x: 0,
+    y: 0,
+    width: source.width,
+    height: (source.height * .42).round(),
+  );
+  final resized = img.copyResize(
+    title,
+    width: math.min(1400, source.width * 2),
+    interpolation: img.Interpolation.linear,
+  );
+  return {
+    'bytes': Uint8List.fromList(img.encodeJpg(resized, quality: 95)),
+    'width': resized.width,
+    'height': resized.height,
+    'fraction': .42,
+  };
+}
+
+OcrReading _selectReadingName(OcrReading reading, Map<String, Object> input) {
+  final select = input['selectName'] as ReadingNameSelector?;
+  final name = select?.call(reading);
+  return OcrReading(
+    reading.text,
+    reading.lines,
+    photo: reading.photo,
+    thumbnail: reading.thumbnail,
+    quality: reading.quality,
+    nameHint: name ?? reading.nameHint,
+  );
+}
+
+Map<String, Object> rotateOcrImage(Map<String, Object> input) {
+  final decoded = img.decodeImage(input['bytes'] as Uint8List);
+  if (decoded == null) throw const FormatException('Imagem inválida.');
+  final rotated = img.copyRotate(decoded, angle: input['rotation'] as int);
+  return {
+    'bytes': Uint8List.fromList(img.encodeJpg(rotated, quality: 95)),
+    'width': rotated.width,
+    'height': rotated.height,
+  };
 }
 
 /// Transforma o guia da prévia com BoxFit.cover na área equivalente da foto.
@@ -109,7 +165,7 @@ Map<String, Object> prepareOcrInput(Map<String, Object> input) {
 }
 
 class OcrService {
-  TextRecognizer? _recognizer;
+  TextRecognizer? _recognizer, _japaneseRecognizer;
   Completer<void>? _active;
   bool _closed = false;
   bool get supportsMemoryFrames => !kIsWeb && Platform.isAndroid;
@@ -135,6 +191,8 @@ class OcrService {
     await _active?.future;
     await _recognizer?.close();
     _recognizer = null;
+    await _japaneseRecognizer?.close();
+    _japaneseRecognizer = null;
   }
 
   Future<OcrReading> _readMemory(Map<String, Object> input) async {
@@ -151,7 +209,8 @@ class OcrService {
     trace?.mark('prepare_start');
     final request = Map<String, Object>.of(input)
       ..remove('trace')
-      ..remove('onPrepared');
+      ..remove('onPrepared')
+      ..remove('selectName');
     final details = await memoryBridge.prepare(request);
     final handle = details['handle'] as int;
     try {
@@ -168,30 +227,48 @@ class OcrService {
           ? const MemoryReadPlan()
           : await hook(quality, thumb);
       checkDeadline();
-      Future<OcrReading> region(String region) async {
+      var selectedRotation = 0;
+      Future<OcrReading> region(
+        String region, {
+        int rotation = 0,
+        String script = 'latin',
+      }) async {
         trace?.mark(
           region == 'footer' ? 'footer_native_start' : 'native_ocr_start',
-          {'region': region},
+          {'region': region, 'rotation': rotation, 'script': script},
         );
-        final result = await memoryBridge.recognize(handle, region);
+        final result = await memoryBridge.recognize(
+          handle,
+          region,
+          rotation: rotation,
+          script: script,
+        );
         checkDeadline();
         trace?.mark(
           region == 'footer' ? 'footer_native_done' : 'native_ocr_done',
-          {'region': region, 'native_ms': result['native_ms']},
+          {
+            'region': region,
+            'rotation': rotation,
+            'script': script,
+            'native_ms': result['native_ms'],
+          },
         );
-        return OcrReading(
-          result['text'] as String,
-          [
-            for (final raw in result['lines'] as List)
-              OcrLine(
-                raw['text'] as String,
-                (raw['top'] as num).toDouble(),
-                (raw['left'] as num).toDouble(),
-              ),
-          ],
-          photo: thumb,
-          thumbnail: thumb,
-          quality: quality,
+        return _selectReadingName(
+          OcrReading(
+            result['text'] as String,
+            [
+              for (final raw in result['lines'] as List)
+                OcrLine(
+                  raw['text'] as String,
+                  (raw['top'] as num).toDouble(),
+                  (raw['left'] as num).toDouble(),
+                ),
+            ],
+            photo: thumb,
+            thumbnail: thumb,
+            quality: quality,
+          ),
+          input,
         );
       }
 
@@ -207,6 +284,40 @@ class OcrService {
         reading = await region('full');
         evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
       }
+      if (input['selectName'] != null && reading.nameHint == null) {
+        for (final option in [
+          (0, 'latin'),
+          (90, 'latin'),
+          (270, 'latin'),
+          (0, 'japanese'),
+        ]) {
+          checkDeadline();
+          trace?.mark('adaptive_ocr_start', {
+            'rotation': option.$1,
+            'script': option.$2,
+          });
+          try {
+            final retry = await region(
+              option == (0, 'latin') ? 'title' : 'full',
+              rotation: option.$1,
+              script: option.$2,
+            );
+            trace?.mark('adaptive_ocr_done', {
+              'matched': retry.nameHint != null,
+            });
+            if (retry.nameHint != null ||
+                option.$2 == 'japanese' && _hasJapaneseHeader(retry)) {
+              reading = retry;
+              selectedRotation = option.$1;
+              evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
+              break;
+            }
+          } catch (_) {
+            checkDeadline();
+            trace?.mark('adaptive_ocr_failed');
+          }
+        }
+      }
       if (input['enhanceFooter'] != false &&
           !(plan.singleVerifiedPrint && agrees) &&
           (evidence.number == null ||
@@ -214,7 +325,7 @@ class OcrService {
               evidence.numberCorrected ||
               evidence.conflicting)) {
         trace?.mark('footer_retry_start');
-        final footer = await region('footer');
+        final footer = await region('footer', rotation: selectedRotation);
         reading = OcrReading(
           '${reading.text}\n${footer.text}',
           [...reading.lines, ...footer.lines]
@@ -222,6 +333,7 @@ class OcrService {
           photo: thumb,
           thumbnail: thumb,
           quality: quality,
+          nameHint: reading.nameHint,
         );
         trace?.mark('footer_retry_done');
       }
@@ -236,9 +348,9 @@ class OcrService {
     trace?.mark('prepare_start');
     final timing = Stopwatch()..start();
     // Keep diagnostics callbacks on the UI isolate; only image inputs cross.
-    final workerInput = trace == null
-        ? photoInput
-        : (Map<String, Object>.of(photoInput)..remove('trace'));
+    final workerInput = Map<String, Object>.of(photoInput)
+      ..remove('trace')
+      ..remove('selectName');
     final details = await compute(prepareOcrInput, workerInput);
     trace?.mark('prepare_done', {
       'width': details['width'],
@@ -262,7 +374,7 @@ class OcrService {
       );
       trace?.mark('native_ocr_done');
       final firstMs = timing.elapsedMilliseconds;
-      final lines =
+      var lines =
           result.blocks
               .expand((block) => block.lines)
               .map(
@@ -275,10 +387,84 @@ class OcrService {
               .toList()
             ..sort((a, b) => a.top.compareTo(b.top));
       var text = result.text;
-      final evidence = CardEvidence.fromReading(
-        OcrReading(text, lines),
-        assumeEnglish: true,
-      );
+      var selected = _selectReadingName(OcrReading(text, lines), photoInput);
+      var evidence = CardEvidence.fromReading(selected, assumeEnglish: true);
+      var workingCrop = crop;
+      if (photoInput['selectName'] != null && selected.nameHint == null) {
+        for (final option in [
+          (0, 'latin'),
+          (90, 'latin'),
+          (270, 'latin'),
+          (0, 'japanese'),
+        ]) {
+          if (_closed ||
+              (photoInput['deadlineUtcMs'] != null &&
+                  DateTime.now().millisecondsSinceEpoch >=
+                      (photoInput['deadlineUtcMs'] as int)))
+            break;
+          trace?.mark('adaptive_ocr_start', {
+            'rotation': option.$1,
+            'script': option.$2,
+          });
+          try {
+            final rotated = option == (0, 'latin')
+                ? await compute(prepareOcrTitle, {'bytes': crop})
+                : option.$1 == 0
+                ? details
+                : await compute(rotateOcrImage, {
+                    'bytes': crop,
+                    'rotation': option.$1,
+                  });
+            final retryFile = File('${folder.path}/retry.jpg');
+            await retryFile.writeAsBytes(rotated['bytes'] as Uint8List);
+            final retryRecognizer = option.$2 == 'latin'
+                ? recognizer
+                : _japaneseRecognizer ??= TextRecognizer(
+                    script: TextRecognitionScript.japanese,
+                  );
+            final retry = await retryRecognizer.processImage(
+              InputImage.fromFilePath(retryFile.path),
+            );
+            final retryLines =
+                retry.blocks
+                    .expand((b) => b.lines)
+                    .map(
+                      (l) => OcrLine(
+                        l.text,
+                        l.boundingBox.top /
+                            (rotated['height'] as int) *
+                            ((rotated['fraction'] as double?) ?? 1),
+                        l.boundingBox.left / (rotated['width'] as int),
+                      ),
+                    )
+                    .toList()
+                  ..sort((a, b) => a.top.compareTo(b.top));
+            final candidate = _selectReadingName(
+              OcrReading(retry.text, retryLines),
+              photoInput,
+            );
+            trace?.mark('adaptive_ocr_done', {
+              'matched': candidate.nameHint != null,
+            });
+            if (candidate.nameHint != null ||
+                option.$2 == 'japanese' && _hasJapaneseHeader(candidate)) {
+              selected = candidate;
+              lines = retryLines;
+              text = retry.text;
+              workingCrop = option == (0, 'latin')
+                  ? crop
+                  : rotated['bytes'] as Uint8List;
+              evidence = CardEvidence.fromReading(
+                selected,
+                assumeEnglish: true,
+              );
+              break;
+            }
+          } catch (_) {
+            trace?.mark('adaptive_ocr_failed');
+          }
+        }
+      }
       if (photoInput['enhanceFooter'] != false &&
           (photoInput['deadlineUtcMs'] == null ||
               DateTime.now().millisecondsSinceEpoch <
@@ -293,7 +479,7 @@ class OcrService {
         try {
           trace?.mark('footer_prepare_start');
           final footer = await compute(prepareOcrFooter, {
-            'bytes': crop,
+            'bytes': workingCrop,
             'legacy':
                 photoInput['legacyFooter'] == true ||
                 const bool.fromEnvironment('MTG_LEGACY_FOOTER'),
@@ -344,6 +530,7 @@ class OcrService {
         photo: crop,
         thumbnail: details['thumbnail'] as Uint8List,
         quality: FrameSample(details['luma'] as Uint8List, 96, 136),
+        nameHint: selected.nameHint,
       );
     } finally {
       await folder.delete(recursive: true);

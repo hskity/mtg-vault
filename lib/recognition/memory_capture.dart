@@ -43,13 +43,19 @@ class MemoryImageBridge {
       Map<String, dynamic>.from(
         (await channel.invokeMapMethod<String, dynamic>('prepare', input))!,
       );
-  Future<Map<String, dynamic>> recognize(int handle, String region) async =>
-      Map<String, dynamic>.from(
-        (await channel.invokeMapMethod<String, dynamic>('recognize', {
-          'handle': handle,
-          'region': region,
-        }))!,
-      );
+  Future<Map<String, dynamic>> recognize(
+    int handle,
+    String region, {
+    int rotation = 0,
+    String script = 'latin',
+  }) async => Map<String, dynamic>.from(
+    (await channel.invokeMapMethod<String, dynamic>('recognize', {
+      'handle': handle,
+      'region': region,
+      'rotation': rotation,
+      'script': script,
+    }))!,
+  );
   Future<void> release(int handle) =>
       channel.invokeMethod('release', {'handle': handle});
 }

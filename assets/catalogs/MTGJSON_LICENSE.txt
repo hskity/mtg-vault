@@ -1,4 +1,4 @@
-Portuguese printed-name mappings derived from MTGJSON AtomicCards.
+Printed-name mappings derived from MTGJSON AtomicCards.
 https://mtgjson.com/ — https://mtgjson.com/license/
 MIT License
 Copyright (c) 2018–Present Zach Halpern

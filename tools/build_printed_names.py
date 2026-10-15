@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract PT names from MTGJSON AtomicCards, cross-check EN identity against Scryfall.
+"""Extract EN/PT/JP names from MTGJSON AtomicCards, cross-check EN identity against Scryfall.
 No image, printing-completeness claim, translations by guess, or per-card overrides.
 Input downloads stay outside Git. Retain collisions for the consumer to reject.
 """
@@ -7,9 +7,13 @@ import argparse,gzip,hashlib,json,lzma,re,unicodedata
 from pathlib import Path
 
 def canonical(s):
- return ''.join(c for c in unicodedata.normalize('NFD',s.lower()) if c.isalnum() and not unicodedata.combining(c))
+ s=unicodedata.normalize('NFKC',s.lower())
+ s=''.join(''.join(v for v in unicodedata.normalize('NFD',c) if not unicodedata.combining(v)) if unicodedata.name(c,'').startswith('LATIN') else c for c in s)
+ return ''.join(c for c in unicodedata.normalize('NFC',s) if c.isalnum())
+
 def build(atomic,official,corrections=None):
  english={}
+ english_rows=set()
  for c in official:
   if c.get('lang')!='en' or 'paper' not in c.get('games',[]):continue
   oid=c.get('oracle_id')
@@ -18,18 +22,20 @@ def build(atomic,official,corrections=None):
   for face in c.get('card_faces',[]): names.update([face.get('name',''),face.get('flavor_name','')])
   for name in list(names):names.update(name.split(' // '))
   english.setdefault(oid,set()).update(canonical(n) for n in names if n)
+  for title in names:
+   if title:english_rows.add((title,c['name'],oid))
  reverse={}
  for oid,names in english.items():
   for name in names:reverse.setdefault(name,set()).add(oid)
- rows=set()
+ rows=set(english_rows)
  for name,entries in atomic['data'].items():
   for c in entries:
    oid=c.get('identifiers',{}).get('scryfallOracleId','')
    if not re.fullmatch(r'[a-f0-9-]{36}',oid) or canonical(name) not in english.get(oid,set()):continue
    for foreign in c.get('foreignData',[]):
-    if foreign.get('language')!='Portuguese (Brazil)':continue
+    if foreign.get('language') not in {'Portuguese (Brazil)','Japanese'}:continue
     title=foreign.get('name','').strip()
-    # A mislabeled EN placeholder is not a Portuguese translation.
+    # A mislabeled EN placeholder is not a foreign title.
     if not title or canonical(title) in english[oid]:continue
     if reverse.get(canonical(title),set()) - {oid}:continue
     rows.add((title,name,oid))
@@ -50,5 +56,5 @@ def main():
  with gzip.open(a.scryfall,'rt') as f:data=build(atomic,(json.loads(line) for line in f),json.loads(a.corrections.read_text()) if a.corrections else None)
  data['source_sha256']=hashlib.sha256(a.atomic.read_bytes()).hexdigest()
  a.output.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':'))+'\n')
- print(len(data['entries']),'PT aliases;',a.output.stat().st_size,'bytes')
+ print(len(data['entries']),'EN/PT/JP title entries;',a.output.stat().st_size,'bytes')
 if __name__=='__main__':main()

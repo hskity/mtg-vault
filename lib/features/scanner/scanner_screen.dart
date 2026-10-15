@@ -80,6 +80,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   bool _focusing = false;
   Duration _lastQualityTrace = Duration.zero;
   bool _automatic = false;
+  bool _landscapeGuide = false;
   List<ScanDraft> _drafts = [];
   late final _library = EditionLibrary(widget.store);
   ScanProfile _profile = ScanProfile.balanced;
@@ -1126,6 +1127,8 @@ class _ScannerScreenState extends State<ScannerScreen>
               'width': guide.width,
               'height': guide.height,
               'enhanceFooter': _profile.enhanceFooter,
+              if (_printedNames != null)
+                'selectName': _printedNames!.selectTitle,
               'maxOcrWidth': _profile.maxOcrWidth,
               if (trace != null) 'trace': trace,
               'deadlineUtcMs': DateTime.now()
@@ -1149,6 +1152,8 @@ class _ScannerScreenState extends State<ScannerScreen>
                   'width': guide.width,
                   'height': guide.height,
                   'enhanceFooter': _profile.enhanceFooter,
+                  if (_printedNames != null)
+                    'selectName': _printedNames!.selectTitle,
                   'maxOcrWidth': _profile.maxOcrWidth,
                   if (trace != null) 'trace': trace,
                   'deadlineUtcMs': DateTime.now()
@@ -1783,14 +1788,19 @@ class _ScannerScreenState extends State<ScannerScreen>
     body: LayoutBuilder(
       builder: (context, constraints) {
         _viewport = Size(constraints.maxWidth, constraints.maxHeight);
-        final height = math.min(
+        final ratio = _landscapeGuide ? 88 / 63 : 63 / 88;
+        final width = math.min(
+          constraints.maxWidth * .8,
+          constraints.maxHeight * .46 * ratio,
+        );
+        final height = width / ratio;
+        final portraitHeight = math.min(
           constraints.maxHeight * .46,
           constraints.maxWidth * .8 * 88 / 63,
         );
-        final width = height * 63 / 88;
         _guide = Rect.fromLTWH(
           (constraints.maxWidth - width) / 2,
-          constraints.maxHeight * .22,
+          constraints.maxHeight * .22 + (portraitHeight - height) / 2,
           width,
           height,
         );
@@ -1881,6 +1891,26 @@ class _ScannerScreenState extends State<ScannerScreen>
                                 : _resetSession,
                             icon: const Icon(Icons.restart_alt),
                           ),
+                        IconButton(
+                          tooltip: _landscapeGuide
+                              ? 'Carta em pé'
+                              : 'Carta deitada / Rooms',
+                          onPressed: _busy || _focusing
+                              ? null
+                              : () {
+                                  _quality.reset();
+                                  _latestFrame = null;
+                                  _latestSample = null;
+                                  setState(
+                                    () => _landscapeGuide = !_landscapeGuide,
+                                  );
+                                },
+                          icon: Icon(
+                            _landscapeGuide
+                                ? Icons.crop_portrait
+                                : Icons.crop_landscape,
+                          ),
+                        ),
                         IconButton(
                           tooltip: 'Lanterna',
                           onPressed: _flash,
