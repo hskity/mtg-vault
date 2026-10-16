@@ -4,16 +4,20 @@ import 'evidence.dart';
 import 'ocr_service.dart';
 import 'dart:math' as math;
 
-String printedNameKey(String name) {
+final _kanaVariants = RegExp(r'[\uff61-\uff9f\u3099\u309a]');
+
+String printedNameKey(String name, {bool foldAccents = true}) {
   const accents = 'àáâãäåèéêëìíîïòóôõöùúûüçñýÿ';
   const ascii = 'aaaaaaeeeeiiiiooooouuuucnyy';
   final folded = name.toLowerCase().split('').map((c) {
+    if (!foldAccents) return c;
     final index = accents.indexOf(c);
     return index < 0 ? c : ascii[index];
   }).join();
   final widthFolded = String.fromCharCodes(
     folded.runes.map((r) => r >= 0xff01 && r <= 0xff5e ? r - 0xfee0 : r),
   );
+  if (!_kanaVariants.hasMatch(widthFolded)) return canonicalName(widthFolded);
   const half =
       '｡｢｣､･ｦｧｨｩｪｫｬｭｮｯｰｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝﾞﾟ';
   const full =
@@ -43,32 +47,54 @@ class PrintedIdentity {
 /// Names identify candidates only; this index never proves printing completeness.
 class PrintedNameIndex {
   PrintedNameIndex.decode(Map<String, dynamic> data) {
-    if (data['format'] != 1)
+    if (data['format'] != 1 && data['format'] != 2)
       throw const FormatException('Índice de nomes inválido.');
+    final identities = data['format'] == 2
+        ? [
+            for (final row in data['identities'] as List)
+              PrintedIdentity(row[0] as String, row[1] as String),
+          ]
+        : <PrintedIdentity>[];
     for (final row in data['entries'] as List) {
-      final title = row[0] as String,
-          name = row[1] as String,
-          oracle = row[2] as String;
+      final title = row[0] as String;
+      final identity = data['format'] == 2
+          ? identities[row[1] as int]
+          : PrintedIdentity(
+              row[1] as String,
+              row[2] as String,
+              printedTitle: title,
+            );
+      final name = identity.englishName, oracle = identity.oracleId;
       if (title.isEmpty ||
           name.isEmpty ||
           !RegExp(r'^[a-f0-9-]{36}$').hasMatch(oracle)) {
         throw const FormatException('Identidade de nome inválida.');
       }
       (_titles[oracle] ??= {}).add(title);
-      (_names[printedNameKey(title)] ??= {})[oracle] = PrintedIdentity(
-        name,
-        oracle,
-        printedTitle: title,
-      );
+      final key = printedNameKey(title);
+      if (key.isEmpty) throw const FormatException('Nome sem chave legível.');
+      (_names[key] ??= {})[oracle] = identity;
     }
     for (final key in _names.keys) {
       if (key.length >= 10 && RegExp(r'^[a-z]{2}').hasMatch(key)) {
         (_prefix[key.substring(0, 2)] ??= []).add(key);
       }
     }
+    // Preserve exact accents only where folding would merge different cards.
+    for (final entry in _titles.entries) {
+      for (final title in entry.value) {
+        final key = printedNameKey(title);
+        if (_names[key]!.length > 1) {
+          (_exactNames[printedNameKey(title, foldAccents: false)] ??=
+                  {})[entry.key] =
+              _names[key]![entry.key]!;
+        }
+      }
+    }
   }
   final Map<String, List<String>> _prefix = {};
   final Map<String, Map<String, PrintedIdentity>> _names = {};
+  final Map<String, Map<String, PrintedIdentity>> _exactNames = {};
   final Map<String, Set<String>> _titles = {};
   int get aliasCount => _names.length;
   List<String> titlesFor(Iterable<String> oracles) =>
@@ -92,7 +118,7 @@ class PrintedNameIndex {
 
   static Future<PrintedNameIndex> _load() async {
     final bytes = await rootBundle.load(
-      'assets/catalogs/printed_names_022.json',
+      'assets/catalogs/printed_names_024.json',
     );
     return PrintedNameIndex.decode(
       jsonDecode(
@@ -140,18 +166,15 @@ class PrintedNameIndex {
   }
 
   String? selectTitle(OcrReading reading) {
+    // Normalize a known name even on frames whose title is below the top strip.
+    final parsed = CardEvidence.fromReading(reading, assumeEnglish: true).name;
+    final known = parsed == null ? null : lookup(parsed);
     final lines =
         reading.lines
-            .where(
-              (l) =>
-                  l.top < .24 &&
-                  RegExp(
-                    r'[A-Za-zÀ-ÿ\u3040-\u30ff\u4e00-\u9fff]{2}',
-                  ).hasMatch(l.text),
-            )
+            .where((l) => l.top < .24 && hasTitleLetters(l.text))
             .toList()
           ..sort((a, b) => a.top.compareTo(b.top));
-    if (lines.isEmpty) return null;
+    if (lines.isEmpty) return known?.englishName;
     String clean(String value) => value
         .replaceAll(RegExp(r'\{[^}]*\}'), '')
         .replaceFirst(RegExp(r'\s+[0-9]+.*$'), '')
@@ -184,6 +207,7 @@ class PrintedNameIndex {
       final exact = lookup(candidate);
       if (exact != null) return exact.englishName;
     }
+    if (known != null) return known.englishName;
     for (final candidate in candidates) {
       final repaired = _repair(candidate);
       if (repaired != null) return repaired.englishName;
@@ -191,10 +215,32 @@ class PrintedNameIndex {
     return null;
   }
 
+  /// Inventory identity is EN as soon as a printed title is known, independent
+  /// of whether the edition can be fetched. Keep raw OCR/photo for diagnosis.
+  OcrReading englishReading(OcrReading reading) {
+    final name = reading.nameHint == null
+        ? selectTitle(reading)
+        : lookup(reading.nameHint!)?.englishName ?? selectTitle(reading);
+    if (name == null || name == reading.nameHint) return reading;
+    return OcrReading(
+      reading.text,
+      reading.lines,
+      photo: reading.photo,
+      thumbnail: reading.thumbnail,
+      quality: reading.quality,
+      nameHint: name,
+    );
+  }
+
   PrintedIdentity? lookup(String name) {
     final key = printedNameKey(name);
     var values = _names[key];
-    if (values != null) return values.length == 1 ? values.values.single : null;
+    if (values != null) {
+      if (values.length == 1) return values.values.single;
+      final exactKey = printedNameKey(name, foldAccents: false);
+      final exact = exactKey == key ? null : _exactNames[exactKey];
+      return exact?.length == 1 ? exact!.values.single : null;
+    }
     // Remove a single spurious mana digit only if the remaining full title is indexed.
     if (key.length >= 12 && RegExp(r'^\d[a-z]').hasMatch(key)) {
       values = _names[key.substring(1)];

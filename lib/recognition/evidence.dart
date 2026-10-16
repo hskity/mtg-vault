@@ -7,6 +7,11 @@ final _nonNameCharacters = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 String canonicalName(String name) =>
     name.toLowerCase().replaceAll(_nonNameCharacters, '');
 
+final _titleLetters = RegExp(r'\p{L}', unicode: true);
+bool hasTitleLetters(String text) =>
+    _titleLetters.allMatches(text).take(2).length >= 2 ||
+    RegExp(r'[\u3400-\u9fff]').hasMatch(text);
+
 class CardEvidence {
   const CardEvidence({
     this.name,
@@ -24,11 +29,7 @@ class CardEvidence {
     bool assumeEnglish = false,
   }) {
     final titles = reading.lines
-        .where(
-          (line) =>
-              line.top < .18 &&
-              RegExp(r'[A-Za-zÀ-ÿ぀-ヿ㐀-䶿一-鿿]{2,}').hasMatch(line.text),
-        )
+        .where((line) => line.top < .18 && hasTitleLetters(line.text))
         .toList();
     // Some alternate frames place the title below the usual top strip.
     final fallbackTitles = titles.isEmpty
@@ -37,7 +38,7 @@ class CardEvidence {
                 (line) =>
                     line.top < .42 &&
                     line.left < .8 &&
-                    RegExp(r'[A-Za-zÀ-ÿ぀-ヿ㐀-䶿一-鿿]{2,}').hasMatch(line.text),
+                    hasTitleLetters(line.text),
               )
               .toList()
         : titles;

@@ -1,4 +1,4 @@
-# MTG Vault — Android 0.1.23
+# MTG Vault — Android 0.1.24
 
 Código do aplicativo MTG Vault, hospedado no repositório `card-scan`. O nome do repositório não altera o nome, a identificação ou os dados do aplicativo.
 
@@ -6,7 +6,9 @@ Scanner Rápido com câmera, OCR Latin e japonês do ML Kit, consulta Scryfall, 
 
 ## Estado atual
 
-- **0.1.23+24**: “+1 cópia igual” disponível durante a identificação, copia a última leitura guardada e descarta a tentativa concorrente, sem uma cópia automática extra. Na revisão, “Selecionar todas” e “Marcar N como foil” aplicam foil à seleção em uma transação; impressões incompatíveis são identificadas sem alterações parciais. [Entrega023](docs/ENTREGA_023.md). 235 testes Flutter e análise aprovados; APKs ARM64 assinados com a chave original. Código/tag enviados e [Release023 com APKs e hashes publicada](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.23). S22 ausente do USB; instalação e reteste físico pendentes.
+- **0.1.24+25**: nome reconhecido é convertido para a identidadeEN antes da busca de edição/gravação. Índice compacto com287.414aliases oficiais, incluindo faces e todos os idiomas utilizáveis da fonte; acentos distinguem traduções que representam cartas diferentes. Não acrescenta modelosOCR nem presume edição. [Entrega024](docs/ENTREGA_024.md) e [ideias para precisão de edição](docs/PLANO_PRECISAO_EDICOES_024.md). 251 testes Flutter e cinco Python aprovados; análise sem problemas. APKs ARM64 com assinatura original. Diagnóstico024 instalado no S22 por atualização, versão2025 conferida e dados preservados. Reteste físico pendente.
+
+- **0.1.23+24**: “+1 cópia igual” disponível durante a identificação, copia a última leitura guardada e descarta a tentativa concorrente, sem uma cópia automática extra. Na revisão, “Selecionar todas” e “Marcar N como foil” aplicam foil à seleção em uma transação; impressões incompatíveis são identificadas sem alterações parciais. [Entrega023](docs/ENTREGA_023.md). 235 testes Flutter e análise aprovados; APKs ARM64 assinados com a chave original. Código/tag enviados e [Release023 com APKs e hashes publicada](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.23). Diagnóstico023 instalado por atualização no S22 em16/10, preservando os dados; reteste físico pendente.
 
 - **0.1.22+23**: títulos em duas linhas, retentativa limitada para texto girado e japonês, guia horizontal para Rooms. Índice EN/PT/JP com 100.945 entradas; cadastro permanece em inglês. Não altera o foco nem transforma uma variante ilegível em impressão confirmada. [Correção e validação](docs/ENTREGA_022.md). 228 testes Flutter,8Kotlin,3Python e analyze aprovados;15passagens nativas noS22 sobre6referências oficiais, com reprodução das6identidades. Diagnóstico instalado-r/code2023, assinatura original preservada. Main/tag v0.1.22 enviados e conferidos. Reteste físico pendente. [Release022 com APKs](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.22) publicada em16/10 após o acesso ao navegador voltar.
 

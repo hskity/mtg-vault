@@ -1226,6 +1226,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       mark('ocr');
       trace?.mark('ocr_done');
       if (!current()) return;
+      reading = _printedNames?.englishReading(reading) ?? reading;
       _pendingPhoto =
           reading.thumbnail ??
           (reading.photo == null

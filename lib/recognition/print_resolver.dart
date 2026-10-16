@@ -477,8 +477,16 @@ class PrintResolver {
     }
 
     checkCurrent();
-    final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
-    final local = library?.candidates(evidence) ?? <CardPrint>[];
+    final originalName = CardEvidence.fromReading(
+      reading,
+      assumeEnglish: true,
+    ).name;
+    final englishReading = printedNames?.englishReading(reading) ?? reading;
+    var evidence = CardEvidence.fromReading(
+      englishReading,
+      assumeEnglish: true,
+    );
+    var local = library?.candidates(evidence) ?? <CardPrint>[];
     // A Japanese glyph correction needs independent, uncorrected set/number proof.
     if (evidence.name != null &&
         !evidence.conflicting &&
@@ -533,7 +541,9 @@ class PrintResolver {
         ? null
         : printedNames?.lookup(evidence.name!);
     if (printed != null &&
-        canonicalName(printed.englishName) != canonicalName(evidence.name!)) {
+        (canonicalName(printed.englishName) != canonicalName(evidence.name!) ||
+            canonicalName(originalName ?? '') !=
+                canonicalName(evidence.name!))) {
       final translated = await _resolvePrintedIdentity(
         printed,
         evidence,
@@ -542,6 +552,11 @@ class PrintResolver {
         profile: profile,
       );
       if (translated != null) return translated;
+      evidence = CardEvidence.fromReading(
+        printedNames!.englishReading(reading),
+        assumeEnglish: true,
+      );
+      local = library?.candidates(evidence) ?? <CardPrint>[];
     }
     if (profile == ScanProfile.balanced || profile == ScanProfile.fast)
       return _resolvePractical(evidence, local, checkCurrent, catalog: catalog);

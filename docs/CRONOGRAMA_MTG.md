@@ -1,5 +1,7 @@
 # Cronograma de velocidade do MTG Vault
 
+Estado vigente024: normalizaçãoENantecipada ealiases oficiais multilíngues implementados; origem/limites emENTREGA_024.md. Precisão de edição é planoemPLANO_PRECISAO_EDICOES_024.md, não classificador já entregue. Registros do último lotePTnão incluemOCR dasfalhas. Seções seguintes preservam histórico.
+
 Estado vigente0.1.23: corrigido+1duranteOCR; açãofoilparaasleituras selecionadas e selecionar todasvisíveis na revisão. Transaçãoatômica, impressão incompatível listada, cancelamentodeOCRconcorrente e proteçãodepausa/falha/desfazer. ConsulteENTREGA_023.md; retestefísicopendente. Seções seguintes sãohistórico.
 
 Estado vigente 0.1.22: correção de Rooms/títulos em duas linhas e OCR japonês implementada. Cadastro EN, impressão única comprovada, básica assumida e pendências continuam preservados. Reteste físico necessário com Defiled Crypt, Cindervines japonesa e Webstrike Elite alternativa; guia horizontal disponível. Ver ENTREGA_022.md. As seções seguintes preservam o histórico.
