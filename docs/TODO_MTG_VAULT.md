@@ -1,5 +1,7 @@
 # Próxima alteração do MTG Vault
 
+Estado vigente0.1.23: corrigido+1duranteOCR; açãofoilparaasleituras selecionadas e selecionar todasvisíveis na revisão. Transaçãoatômica, impressão incompatível listada, cancelamentodeOCRconcorrente e proteçãodepausa/falha/desfazer. ConsulteENTREGA_023.md; retestefísicopendente. Seções seguintes sãohistórico.
+
 Estado vigente 0.1.22: correção de Rooms/títulos em duas linhas e OCR japonês implementada. Cadastro EN, impressão única comprovada, básica assumida e pendências continuam preservados. Reteste físico necessário com Defiled Crypt, Cindervines japonesa e Webstrike Elite alternativa; guia horizontal disponível. Ver ENTREGA_022.md. As seções seguintes preservam o histórico.
 
 **Estado atual0.1.17:** implementação do detector estrutural, câmera/OCR em memória, catálogo compacto, índice visual e OCR dirigido concluída para validação. Pacote inicial20identidades/59impressões/70referências; importação verificada e kitCasaOS preparado. Validação física, expansão de cobertura e implantação do serviço no servidor permanecem abertas. Consulte [ENTREGA_017.md](ENTREGA_017.md). O texto abaixo preserva a sequência histórica; não usar estados anteriores como situação atual.

@@ -313,6 +313,53 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
         d.etched = finish == CardFinish.etched;
       }
     }
+    await _saveBatch(changes);
+  }
+
+  Future<void> _markSelectedFoil() async {
+    if (_busy || _selected.isEmpty) return;
+    final selected = _drafts.where((d) => _selected.contains(d.id)).toList();
+    final incompatible = selected
+        .where(
+          (d) => d.selected == null || !d.selected!.finishes.contains('foil'),
+        )
+        .toList();
+    if (incompatible.isNotEmpty) {
+      final names = incompatible
+          .map(
+            (d) =>
+                '${_drafts.indexOf(d) + 1}. ${d.selected?.displayName ?? d.recognizedName ?? 'Carta não identificada'}',
+          )
+          .join('\n');
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Confira o acabamento'),
+          content: SingleChildScrollView(
+            child: Text(
+              'Estas leituras precisam de uma impressão que aceite foil:\n\n$names\n\nNada foi alterado. Escolha a edição ou retire essas cartas da seleção.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Entendi'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final changes = [
+      for (final d in selected)
+        ScanDraft.fromRow(d.toRow())
+          ..foil = true
+          ..etched = false,
+    ];
+    await _saveBatch(changes);
+  }
+
+  Future<void> _saveBatch(List<ScanDraft> changes) async {
     setState(() => _busy = true);
     try {
       await widget.store.saveScanDrafts(changes);
@@ -579,6 +626,26 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                   selected: _onlyPending,
                   onSelected: _busy ? null : _setOnlyPending,
                 ),
+                if (visible.isNotEmpty)
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            final ids = visible
+                                .map((i) => _drafts[i].id)
+                                .toSet();
+                            if (_selected.containsAll(ids)) {
+                              _selected.removeAll(ids);
+                            } else {
+                              _selected.addAll(ids);
+                            }
+                          }),
+                    child: Text(
+                      visible.every((i) => _selected.contains(_drafts[i].id))
+                          ? 'Limpar seleção'
+                          : 'Selecionar todas',
+                    ),
+                  ),
                 if (pending > 0)
                   TextButton(
                     onPressed: _busy ? null : _viewPending,
@@ -606,11 +673,17 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                 icon: const Icon(Icons.auto_fix_high),
                 label: const Text('Aplicar impressão básica às pendentes'),
               ),
-            if (_selected.isNotEmpty)
+            if (_selected.isNotEmpty) ...[
+              TextButton.icon(
+                onPressed: _busy ? null : _markSelectedFoil,
+                icon: const Icon(Icons.auto_awesome),
+                label: Text('Marcar ${_selected.length} como foil'),
+              ),
               TextButton(
                 onPressed: _busy ? null : _batch,
                 child: Text('Editar ${_selected.length} selecionadas'),
               ),
+            ],
             if (_busy) const LinearProgressIndicator(),
             Expanded(
               child: ListView.builder(

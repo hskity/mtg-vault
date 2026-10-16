@@ -75,6 +75,8 @@ class _ScannerScreenState extends State<ScannerScreen>
     with WidgetsBindingObserver {
   CameraController? _camera;
   late final _ocr = widget.ocr ?? OcrService();
+  bool _copySaving = false;
+  bool get _working => _busy || _copySaving;
   bool _busy = false, _torch = false, _routePaused = false, _foreground = true;
   bool _userPaused = false, _focusRequested = false;
   bool _focusing = false;
@@ -251,7 +253,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (mounted) _pendingPhoto = null;
       setState(
         () => _status =
-            'Já lida. Troque a carta; para cópia igual, deixe o guia vazio por um instante.',
+            'Já lida. Troque a carta; para uma cópia igual, toque em +1 cópia igual.',
       );
       return;
     }
@@ -347,7 +349,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   Future<void> _saveUnresolved() async {
-    if (_busy || _userPaused || _pendingPhoto == null) return;
+    if (_working || _userPaused || _pendingPhoto == null) return;
     final session = _sessionId, attempt = _attemptId;
     bool valid() =>
         mounted &&
@@ -393,19 +395,26 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   Future<void> _sameCopy() async {
-    if (_busy || _userPaused || _drafts.isEmpty || !_drafts.last.finishValid)
+    if (_copySaving ||
+        _routePaused ||
+        !_foreground ||
+        _userPaused ||
+        _drafts.isEmpty ||
+        !_drafts.last.finishValid)
       return;
-    final session = _sessionId, attempt = _attemptId;
+    // Pin the displayed saved card and invalidate the in-flight recognition.
+    // Copy persistence has its own lock; it never clears the OCR busy state.
+    final source = _drafts.last;
+    final session = _sessionId, attempt = ++_attemptId;
+    _pendingPhoto = null;
     bool valid() =>
         mounted &&
         _foreground &&
         !_userPaused &&
         session == _sessionId &&
         attempt == _attemptId;
-    final clone = _drafts.last.duplicate(
-      '${DateTime.now().microsecondsSinceEpoch}',
-    );
-    setState(() => _busy = true);
+    final clone = source.duplicate('${DateTime.now().microsecondsSinceEpoch}');
+    setState(() => _copySaving = true);
     try {
       await widget.store.saveScanDraft(clone);
       if (!valid()) {
@@ -416,18 +425,20 @@ class _ScannerScreenState extends State<ScannerScreen>
         _drafts.add(clone);
         _sessionPhotoBytes += clone.photo?.length ?? 0;
         _sessionCandidates += clone.candidates.length;
-        _feedbackPending = true;
+        _nextPrompt = true;
+        _status = 'Cópia guardada. Próxima carta!';
       });
-      _traceFeedback = null;
       _traceEvent('copy_kept', {
         'draft_id': clone.id,
-        'source_draft_id': _drafts[_drafts.length - 2].id,
+        'source_draft_id': source.id,
         'print_id': clone.selected?.id,
         'engine_ready': clone.ready,
         'inferred': clone.inferred,
         'needs_print_check': clone.needsPrintCheck,
       });
-      await _notifyReady();
+      // Explicit copy feedback is independent of an OCR that is still finishing.
+      _traceEvent('copy_feedback_requested', {'draft_id': clone.id});
+      await ScanFeedback.accepted();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -453,7 +464,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     } catch (_) {
       if (mounted) showError(context, 'Não foi possível guardar a cópia.');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _copySaving = false);
     }
   }
 
@@ -483,7 +494,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   Future<void> _resetSession() async {
-    if (_recovering || _routePaused || _drafts.isEmpty) return;
+    if (_copySaving || _recovering || _routePaused || _drafts.isEmpty) return;
     _setRoutePaused(true);
     try {
       final confirmed = await showDialog<bool>(
@@ -604,7 +615,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   Future<void> _reviewSession({bool editLast = false}) async {
-    if (_busy || _routePaused) return;
+    if (_working || _routePaused) return;
     _setRoutePaused(true);
     final wasAutomatic = _automatic;
     setState(() => _automatic = false);
@@ -700,7 +711,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         _focusGuide();
       });
       _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
-        if (!_busy &&
+        if (!_working &&
             !_userPaused &&
             !_routePaused &&
             _foreground &&
@@ -710,14 +721,14 @@ class _ScannerScreenState extends State<ScannerScreen>
           _recoverStream();
           return;
         }
-        if (!_busy &&
+        if (!_working &&
             _monitoring &&
             !_quality.fresh(_clock.elapsed) &&
             _quality.state.ready) {
           _quality.reset();
           if (mounted) setState(() {});
         }
-        if (!_busy &&
+        if (!_working &&
             !_userPaused &&
             !_routePaused &&
             _automatic &&
@@ -1009,7 +1020,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   Future<void> _capture({bool automatic = false}) async {
-    if (_busy) return;
+    if (_working) return;
     final running = _runCapture(automatic: automatic);
     _captureInFlight = running;
     try {
@@ -1023,7 +1034,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     final camera = _camera;
     final viewport = _viewport;
     final guide = _guide;
-    if (_busy ||
+    if (_working ||
         _focusing ||
         _userPaused ||
         _routePaused ||
@@ -1265,7 +1276,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         trace?.outcome = 'duplicate_rejected';
         setState(
           () => _status =
-              'Já lida. Troque a carta; para cópia igual, deixe o guia vazio.',
+              'Já lida. Troque a carta; para uma cópia igual, toque em +1 cópia igual.',
         );
         return;
       }
@@ -1434,6 +1445,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   Future<void> _manual() async {
+    if (_working) return;
     _setRoutePaused(true);
     final wasAutomatic = _automatic;
     setState(() => _automatic = false);
@@ -1491,7 +1503,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   Future<void> _pickProfile() async {
-    if (_busy) return;
+    if (_working) return;
     _setRoutePaused(true);
     try {
       final picked = await showModalBottomSheet<ScanProfile>(
@@ -1597,6 +1609,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   }
 
   Future<void> _settings() async {
+    if (_copySaving) return;
     _setRoutePaused(true);
     try {
       await showModalBottomSheet<void>(
@@ -1751,7 +1764,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                       ),
                       if (widget.quick)
                         const Text(
-                          'O beep confirma uma leitura guardada. Edição e foil são revisados no fim. Para cópias iguais, retire a carta do guia por um instante. O som usa o volume de mídia.',
+                          'O beep confirma uma leitura guardada. Edição e foil são revisados no fim. Para cópias iguais, toque em +1 cópia igual. O som usa o volume de mídia.',
                         ),
                       TextButton(
                         onPressed: () => Navigator.pop(sheetContext),
@@ -1886,7 +1899,10 @@ class _ScannerScreenState extends State<ScannerScreen>
                           IconButton(
                             tooltip: 'Resetar sessão',
                             onPressed:
-                                _recovering || _routePaused || _drafts.isEmpty
+                                _copySaving ||
+                                    _recovering ||
+                                    _routePaused ||
+                                    _drafts.isEmpty
                                 ? null
                                 : _resetSession,
                             icon: const Icon(Icons.restart_alt),
@@ -1895,7 +1911,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                           tooltip: _landscapeGuide
                               ? 'Carta em pé'
                               : 'Carta deitada / Rooms',
-                          onPressed: _busy || _focusing
+                          onPressed: _working || _focusing
                               ? null
                               : () {
                                   _quality.reset();
@@ -1937,7 +1953,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                                 child: Text(
                                   _userPaused
                                       ? 'Pausado'
-                                      : _busy
+                                      : _working
                                       ? 'Lendo carta…'
                                       : _qualityError ?? _quality.state.message,
                                 ),
@@ -1950,7 +1966,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                   Material(
                     color: Colors.black87,
                     child: TextButton.icon(
-                      onPressed: _busy ? null : _pickProfile,
+                      onPressed: _working ? null : _pickProfile,
                       icon: const Icon(Icons.speed),
                       label: Text('Modo: ${_profile.label}'),
                     ),
@@ -2030,14 +2046,15 @@ class _ScannerScreenState extends State<ScannerScreen>
                                         ? 'Edição não identificada — revisar'
                                         : '${_drafts.last.printChoiceBasis == 'standard_assumed' ? 'Básica assumida · ' : ''}${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
                                   ),
-                                  onTap: _busy
+                                  onTap: _working
                                       ? null
                                       : () => _reviewSession(editLast: true),
                                 ),
                               ),
                               TextButton(
                                 onPressed:
-                                    _busy ||
+                                    _copySaving ||
+                                        _routePaused ||
                                         _userPaused ||
                                         !_drafts.last.finishValid
                                     ? null
@@ -2047,7 +2064,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                             ],
                             if (_pendingPhoto != null && widget.quick)
                               TextButton(
-                                onPressed: _busy || _userPaused
+                                onPressed: _working || _userPaused
                                     ? null
                                     : _saveUnresolved,
                                 child: const Text('Guardar foto para revisão'),
@@ -2065,7 +2082,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                                 onPressed: _initialize,
                                 child: const Text('Tentar câmera novamente'),
                               ),
-                            if (_busy) const LinearProgressIndicator(),
+                            if (_working) const LinearProgressIndicator(),
                             if (!widget.quick)
                               const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 8),
@@ -2079,7 +2096,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                               children: [
                                 IconButton(
                                   tooltip: 'Ajustes',
-                                  onPressed: _busy || camera == null
+                                  onPressed: _working || camera == null
                                       ? null
                                       : _settings,
                                   icon: const Icon(Icons.tune),
@@ -2087,7 +2104,9 @@ class _ScannerScreenState extends State<ScannerScreen>
                                 if (widget.quick) ...[
                                   Expanded(
                                     child: OutlinedButton(
-                                      onPressed: _busy ? null : _reviewSession,
+                                      onPressed: _working
+                                          ? null
+                                          : _reviewSession,
                                       child: const Text(
                                         'Revisar sessão',
                                         textAlign: TextAlign.center,
@@ -2099,7 +2118,9 @@ class _ScannerScreenState extends State<ScannerScreen>
                                 Expanded(
                                   child: FilledButton(
                                     onPressed:
-                                        _busy || _userPaused || camera == null
+                                        _working ||
+                                            _userPaused ||
+                                            camera == null
                                         ? null
                                         : _captureManually,
                                     child: const Text(
@@ -2111,7 +2132,9 @@ class _ScannerScreenState extends State<ScannerScreen>
                               ],
                             ),
                             TextButton(
-                              onPressed: _busy || _userPaused ? null : _manual,
+                              onPressed: _working || _userPaused
+                                  ? null
+                                  : _manual,
                               child: const Text('Pesquisar manualmente'),
                             ),
                           ],

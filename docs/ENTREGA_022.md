@@ -31,3 +31,6 @@ Normal:38.536.488bytes, SHA256 `0cdda2802027054cfc36b01edf940966b4b38bcf3e1ef9fa
 Diagnóstico:38.602.024bytes, SHA256 `2500b3a1d2f817c4acf2b1e1fe1a1dc4344a3db7a3a0f144c740e946df2753bc`.
 
 Reteste físico pendente: usar o botão de guia horizontal para Defiled Crypt inteira; testar a japonesa e Webstrike Elite alternativa. Selecionar a variante real ainda depende do rodapé/arte suficientes; básica assumida permanece uma preferência de inventário. **Release com anexos pendente** por bloqueio administrativo do navegador. Código e tag v0.1.22 enviados e verificados no remoto: `197dc8d22cbb86ca7e523223fcdff958c6afa008`. A main pode receber documentação posterior sem alterar o código compilado da tag.
+
+
+Atualização16/10/2026: o acesso ao navegador voltou. Releasev0.1.22 publicada pela interface normal doForgejo, comAPKnormal38536488bytes, diagnóstico38602024bytes eSHA256_022.txt198bytes; nomes/tamanhos/commit197dc8dvisíveis na página. Mantidos os mesmosAPKs validados na entrega original. A pendência histórica de publicação022 está resolvida; o reteste físico continua pendente.
