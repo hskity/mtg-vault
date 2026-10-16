@@ -1,3 +1,7 @@
+import 'scan_diagnostic_export.dart';
+import '../../recognition/batch_print_preference.dart';
+import 'print_choice_badge.dart';
+import '../../data/scan_decision_journal.dart';
 import '../../data/official_images.dart';
 import '../../data/edition_library.dart';
 import '../../data/local_catalog.dart';
@@ -83,6 +87,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   Duration _lastQualityTrace = Duration.zero;
   bool _automatic = false;
   bool _landscapeGuide = false;
+  String? _batchSet;
   List<ScanDraft> _drafts = [];
   late final _library = EditionLibrary(widget.store);
   ScanProfile _profile = ScanProfile.balanced;
@@ -225,7 +230,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     }
   }
 
-  Future<void> _stage(
+  Future<ScanDraft?> _stage(
     Recognition recognition, {
     OcrReading? reading,
     bool manual = false,
@@ -233,7 +238,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     ScanAttemptTrace? trace,
   }) async {
     final candidates = recognition.candidates.map((c) => c.card).toList();
-    if (candidates.isEmpty) return;
+    if (candidates.isEmpty) return null;
     final selected = recognition.suggestedPrint;
     final identity = [selected ?? candidates.first]
         .expand(
@@ -255,7 +260,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         () => _status =
             'Já lida. Troque a carta; para uma cópia igual, toque em +1 cópia igual.',
       );
-      return;
+      return null;
     }
     final stageTiming = Stopwatch()..start();
     final date = DateTime.now();
@@ -264,7 +269,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         : reading!.thumbnail ??
               _pendingPhoto ??
               await compute(sessionThumbnail, reading.photo!);
-    if (!mounted || (stillCurrent != null && !stillCurrent())) return;
+    if (!mounted || (stillCurrent != null && !stillCurrent())) return null;
     final thumbnailMs = stageTiming.elapsedMilliseconds;
     final draft = ScanDraft(
       id: '${date.microsecondsSinceEpoch}',
@@ -295,7 +300,7 @@ class _ScannerScreenState extends State<ScannerScreen>
               recognition.candidates.length > 1 ||
               recognition.stale),
     );
-    if (stillCurrent != null && !stillCurrent()) return;
+    if (stillCurrent != null && !stillCurrent()) return null;
     final writeTiming = Stopwatch()..start();
     trace?.mark('persist_start', {'candidate_count': candidates.length});
     await widget.store.saveScanDraft(draft);
@@ -308,7 +313,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       await widget.store.removeScanDraft(draft.id);
       trace?.outcome = 'discarded_after_write';
       trace?.mark('discarded_after_write');
-      return;
+      return null;
     }
     OfficialImages.prefetch([draft.selected?.thumbnailUri]);
     _gate.accept(identity, reading?.quality ?? _latestSample);
@@ -333,7 +338,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         'print_id': draft.selected?.id,
         'engine_ready': draft.ready,
       });
-    if (!mounted) return;
+    if (!mounted) return null;
     setState(() {
       _drafts.add(draft);
       if (draft.unresolved) _unresolvedCount++;
@@ -346,6 +351,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     _pendingPhoto = null;
     _feedbackPending = true; // Emitido depois de retomar a câmera.
     _traceFeedback = trace;
+    return draft;
   }
 
   Future<void> _saveUnresolved() async {
@@ -1107,6 +1113,10 @@ class _ScannerScreenState extends State<ScannerScreen>
     _pendingPhoto = null;
     _pendingRecognizedName = null;
     File? original;
+    OcrReading? decisionReading;
+    Recognition? decisionResult;
+    var decisionOutcome = 'cancelled';
+    String? decisionDraftId;
     if (widget.quick) _gate.probed(_clock.elapsed);
     try {
       Future<OcrReading> readPhoto() async {
@@ -1138,6 +1148,9 @@ class _ScannerScreenState extends State<ScannerScreen>
               'width': guide.width,
               'height': guide.height,
               'enhanceFooter': _profile.enhanceFooter,
+              'selectiveFooter': true,
+              'singlePrintForName': (String name) =>
+                  _catalogEnabled && _catalog.identity(name).length == 1,
               if (_printedNames != null)
                 'selectName': _printedNames!.selectTitle,
               'maxOcrWidth': _profile.maxOcrWidth,
@@ -1163,6 +1176,9 @@ class _ScannerScreenState extends State<ScannerScreen>
                   'width': guide.width,
                   'height': guide.height,
                   'enhanceFooter': _profile.enhanceFooter,
+                  'selectiveFooter': true,
+                  'singlePrintForName': (String name) =>
+                      _catalogEnabled && _catalog.identity(name).length == 1,
                   if (_printedNames != null)
                     'selectName': _printedNames!.selectTitle,
                   'maxOcrWidth': _profile.maxOcrWidth,
@@ -1227,6 +1243,8 @@ class _ScannerScreenState extends State<ScannerScreen>
       trace?.mark('ocr_done');
       if (!current()) return;
       reading = _printedNames?.englishReading(reading) ?? reading;
+      decisionReading = reading;
+      decisionOutcome = reading.text.trim().isEmpty ? 'empty_ocr' : 'read';
       _pendingPhoto =
           reading.thumbnail ??
           (reading.photo == null
@@ -1239,6 +1257,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (automatic &&
           _quality.mode == CaptureMode.precision &&
           reading.quality?.problem != null) {
+        decisionOutcome = 'quality_rejected';
         trace?.outcome = 'quality_rejected';
         setState(() => _status = reading.quality!.problem!);
         return;
@@ -1274,6 +1293,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           evidence.number == canonicalNumber(lastPrint.collectorNumber) &&
           evidence.name != null &&
           canonicalName(evidence.name!) == canonicalName(lastPrint.name)) {
+        decisionOutcome = 'duplicate_rejected';
         trace?.outcome = 'duplicate_rejected';
         setState(
           () => _status =
@@ -1293,7 +1313,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (!current()) return;
       trace?.mark('visual_done');
       trace?.mark('lookup_start');
-      final recognition =
+      var recognition =
           await PrintResolver(widget.api, printedNames: _printedNames)
               .resolve(
                 reading,
@@ -1306,6 +1326,11 @@ class _ScannerScreenState extends State<ScannerScreen>
                 visualCandidates: [...localVisual, ...legacyCandidates],
               )
               .timeout(_profile.deadline);
+      recognition = preferBatchSet(recognition, evidence, _batchSet);
+      decisionResult = recognition;
+      decisionOutcome = recognition.candidates.isEmpty
+          ? 'not_found'
+          : 'resolved';
       mark('scryfall');
       trace?.mark('candidates_ready', {
         'count': recognition.candidates.length,
@@ -1337,12 +1362,18 @@ class _ScannerScreenState extends State<ScannerScreen>
         }
         mark('decision');
         setState(() => _status = 'Guardando leitura para revisão…');
-        await _stage(
+        final staged = await _stage(
           recognition,
           reading: reading,
           stillCurrent: current,
           trace: trace,
         );
+        decisionDraftId = staged?.id;
+        decisionOutcome = staged != null
+            ? 'draft_kept'
+            : current()
+            ? 'duplicate_or_discarded'
+            : 'cancelled';
         if (current()) _failedAttempts = 0;
         mark('draft');
         return;
@@ -1384,6 +1415,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (mounted && !widget.quick) setState(() => _automatic = false);
     } catch (error) {
       if (current()) {
+        decisionOutcome = 'error';
         trace?.outcome = 'error';
         trace?.mark('error', {'type': error.runtimeType.toString()});
       }
@@ -1436,6 +1468,25 @@ class _ScannerScreenState extends State<ScannerScreen>
         }
         await _notifyReady();
       }
+      unawaited(
+        ScanDecisionJournal(widget.store).append(
+          session: _traceSession,
+          attempt: attempt,
+          profile: _profile.name,
+          outcome: decisionDraftId != null
+              ? 'draft_kept'
+              : !current()
+              ? 'cancelled_or_superseded'
+              : trace?.outcome == 'in_progress'
+              ? decisionOutcome
+              : trace?.outcome ?? decisionOutcome,
+          reading: decisionReading,
+          result: decisionResult,
+          elapsedMs: timing.elapsedMilliseconds,
+          draftId: decisionDraftId,
+          preferredSet: _batchSet,
+        ),
+      );
       mark('finished');
       if (trace != null) {
         if (!trace.kept && !current())
@@ -1690,6 +1741,27 @@ class _ScannerScreenState extends State<ScannerScreen>
                         },
                         child: const Text('Preparar referências visuais'),
                       ),
+                      TextFormField(
+                        initialValue: _batchSet ?? '',
+                        maxLength: 6,
+                        decoration: const InputDecoration(
+                          labelText: 'Lote da mesma edição (opcional)',
+                          hintText: 'Ex.: DSK · vazio para lote misto',
+                          helperText:
+                              'Preferência temporária para a básica; não confirma edição.',
+                        ),
+                        textCapitalization: TextCapitalization.characters,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                            RegExp('[a-zA-Z0-9]'),
+                          ),
+                        ],
+                        onChanged: (v) => update(
+                          () => _batchSet = v.trim().isEmpty
+                              ? null
+                              : v.trim().toLowerCase(),
+                        ),
+                      ),
                       const Text('Modo de leitura'),
                       DropdownButton<ScanProfile>(
                         value: _profile,
@@ -1767,6 +1839,12 @@ class _ScannerScreenState extends State<ScannerScreen>
                         const Text(
                           'O beep confirma uma leitura guardada. Edição e foil são revisados no fim. Para cópias iguais, toque em +1 cópia igual. O som usa o volume de mídia.',
                         ),
+                      TextButton.icon(
+                        icon: const Icon(Icons.file_download_outlined),
+                        label: const Text('Exportar diagnóstico das leituras'),
+                        onPressed: () =>
+                            exportScanDiagnostics(context, widget.store),
+                      ),
                       TextButton(
                         onPressed: () => Navigator.pop(sheetContext),
                         child: const Text('Concluir'),
@@ -2015,6 +2093,10 @@ class _ScannerScreenState extends State<ScannerScreen>
                                 '${_drafts.length} leituras guardadas · $_unresolvedCount sem sugestão de edição',
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
+                            if (_batchSet != null)
+                              Text(
+                                'Lote ${_batchSet!.toUpperCase()} · preferência pela básica, sem confirmar edição',
+                              ),
                             if (widget.quick && _drafts.isNotEmpty) ...[
                               Material(
                                 color: Colors.transparent,
@@ -2042,10 +2124,23 @@ class _ScannerScreenState extends State<ScannerScreen>
                                             : 'Impressão pendente'),
                                     maxLines: 1,
                                   ),
-                                  subtitle: Text(
-                                    _drafts.last.selected == null
-                                        ? 'Edição não identificada — revisar'
-                                        : '${_drafts.last.printChoiceBasis == 'standard_assumed' ? 'Básica assumida · ' : ''}${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
+                                  subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _drafts.last.selected == null
+                                            ? 'Edição não identificada — revisar'
+                                            : '${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
+                                      ),
+                                      if (_drafts.last.selected != null)
+                                        PrintChoiceBadge(
+                                          basis: _drafts.last.printChoiceBasis,
+                                          needsReview:
+                                              _drafts.last.inferred ||
+                                              _drafts.last.needsPrintCheck,
+                                        ),
+                                    ],
                                   ),
                                   onTap: _working
                                       ? null

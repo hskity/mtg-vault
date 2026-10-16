@@ -93,7 +93,7 @@ class MainActivity : FlutterActivity() {
                 } catch(error:Exception) { catalogResult=null; result.error("unavailable","Seletor indisponível",null) }
                 return@setMethodCallHandler
             }
-            if (call.method != "saveCsv") { result.notImplemented(); return@setMethodCallHandler }
+            if (call.method != "saveCsv" && call.method != "saveDiagnostic") { result.notImplemented(); return@setMethodCallHandler }
             if (exportResult != null) { result.error("busy", "Exportação em andamento", null); return@setMethodCallHandler }
             val bytes = call.argument<ByteArray>("bytes")
             val name = call.argument<String>("name")
@@ -103,7 +103,7 @@ class MainActivity : FlutterActivity() {
             try {
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "text/csv"
+                    type = if (call.method == "saveDiagnostic") "application/json" else "text/csv"
                     putExtra(Intent.EXTRA_TITLE, name)
                 }
                 startActivityForResult(intent, 715)

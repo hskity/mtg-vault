@@ -1,3 +1,10 @@
+import 'scan_diagnostic_export.dart';
+import 'dart:async';
+import '../../data/scan_decision_journal.dart';
+import '../../data/print_correction_memory.dart';
+import '../../recognition/ocr_service.dart';
+import 'print_details_screen.dart';
+import 'print_choice_badge.dart';
 import 'package:flutter/material.dart';
 import '../../recognition/scan_telemetry.dart';
 import '../../recognition/print_resolver.dart';
@@ -124,6 +131,27 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                     Navigator.pop(choiceContext, found);
                 },
               ),
+              if (draft.photo != null &&
+                  draft.candidates.length > 1 &&
+                  draft.candidates.map((c) => c.oracleId).toSet().length == 1)
+                TextButton.icon(
+                  icon: const Icon(Icons.compare),
+                  label: const Text('Comparar símbolo e moldura'),
+                  onPressed: () async {
+                    final found = await Navigator.push<CardPrint>(
+                      choiceContext,
+                      MaterialPageRoute(
+                        builder: (_) => PrintDetailsScreen(
+                          photo: draft.photo!,
+                          candidates: draft.candidates,
+                          store: widget.store,
+                        ),
+                      ),
+                    );
+                    if (choiceContext.mounted && found != null)
+                      Navigator.pop(choiceContext, found);
+                  },
+                ),
               for (final c in draft.candidates)
                 PrintOption(
                   card: c,
@@ -149,6 +177,30 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
         draft.inferred = false;
         draft.needsPrintCheck = false;
       });
+    // Only after persistence succeeds; a failed edit replaces the draft object.
+    if (card != null &&
+        _drafts.any(
+          (d) =>
+              identical(d, draft) &&
+              d.selected?.id == card.id &&
+              d.printChoiceBasis == 'manual',
+        )) {
+      if (draft.photo != null)
+        unawaited(
+          PrintCorrectionMemory(widget.store).remember(card, draft.photo!),
+        );
+      unawaited(
+        ScanDecisionJournal(widget.store).append(
+          session: 'review',
+          attempt: 0,
+          profile: 'manual',
+          outcome: 'manual_choice_saved',
+          draftId: draft.id,
+          manualChoice: card,
+          reading: OcrReading(card.name, const [], nameHint: card.name),
+        ),
+      );
+    }
   }
 
   Future<void> _remove(ScanDraft draft) async {
@@ -608,7 +660,18 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Revisar sessão')),
+        appBar: AppBar(
+          title: const Text('Revisar sessão'),
+          actions: [
+            IconButton(
+              tooltip: 'Exportar diagnóstico',
+              onPressed: _busy
+                  ? null
+                  : () => exportScanDiagnostics(context, widget.store),
+              icon: const Icon(Icons.file_download_outlined),
+            ),
+          ],
+        ),
         body: Column(
           children: [
             Padding(
@@ -751,14 +814,12 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                                           ? 'Edição não identificada · ${d.candidates.length} sugestões'
                                           : '${card!.setName}\n${card.setCode.toUpperCase()} · #${card.collectorNumber}',
                                     ),
-                                    if (d.printChoiceBasis ==
-                                        'standard_assumed')
-                                      const Text(
-                                        'Impressão básica assumida · edição física não lida',
+                                    if (d.selected != null)
+                                      PrintChoiceBadge(
+                                        basis: d.printChoiceBasis,
+                                        needsReview:
+                                            d.inferred || d.needsPrintCheck,
                                       ),
-                                    if (d.printChoiceBasis ==
-                                        'unique_catalogue')
-                                      const Text('Impressão única no catálogo'),
                                     for (final reason in d.pendingReasons)
                                       Text(
                                         reason.label,

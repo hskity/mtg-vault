@@ -1,10 +1,12 @@
-# MTG Vault — Android 0.1.24
+# MTG Vault — Android 0.1.25
 
 Código do aplicativo MTG Vault, hospedado no repositório `card-scan`. O nome do repositório não altera o nome, a identificação ou os dados do aplicativo.
 
 Scanner Rápido com câmera, OCR Latin e japonês do ML Kit, consulta Scryfall, revisão de impressão e coleções SQLite. Perfis Rápido, Equilibrado e Rigoroso; tela acordada durante escaneamento ativo. Pausa, saída e revisão liberam a proteção de tela. Sessões pendentes são recuperáveis.
 
 ## Estado atual
+
+- **0.1.25+26**: rodapé seletivo também no Rápido, número em linha própria com set explícito e conferência da impressão; origem da edição visível. Diário local limitado com exportação JSON, comparação assistida de símbolo/moldura na revisão, memória de correções sem autoescolha e preferência temporária de edição do lote. [Entrega025 e limites](docs/ENTREGA_025.md). 269 testes Flutter aprovados;22deles reexecutados na regressão final de precisão/revisão. Análise sem problemas. APKs ARM64 normal/diagnóstico0.1.25/code2026 com assinatura original conferidos; publicação em conclusão. S22 ausente do USB; instalação025 e reteste físico pendentes.
 
 - **0.1.24+25**: nome reconhecido é convertido para a identidadeEN antes da busca de edição/gravação. Índice compacto com287.414aliases oficiais, incluindo faces e todos os idiomas utilizáveis da fonte; acentos distinguem traduções que representam cartas diferentes. Não acrescenta modelosOCR nem presume edição. [Entrega024](docs/ENTREGA_024.md) e [ideias para precisão de edição](docs/PLANO_PRECISAO_EDICOES_024.md). 251 testes Flutter e cinco Python aprovados; análise sem problemas. APKs ARM64 com assinatura original. Diagnóstico024 instalado no S22 por atualização, versão2025 conferida e dados preservados. Código/main/tag enviados e [Release024 com APKs, hashes e fontes](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.24) publicada e conferida. Reteste físico pendente.
 

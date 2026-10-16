@@ -34,3 +34,7 @@ Escopo assumido: “coleções” significa edição/set e variante física, pel
 Priorizar menos impressões erradas, mantendo a cadência de cartas corretas após revisão. Medir nome/OracleID, set, collectorNumber/variante e acabamento separadamente. “Nenhuma edição escolhida”, “básica assumida” e “edição errada confirmada” são resultados diferentes. Não usar número total salvo como taxa de acerto e não tomar um ensaio com imagens oficiais por um teste da câmera real.
 
 Recomendação inicial: P0+rodapé dedicado e indicação de origem. Depois, símbolo de edição se os exemplos mostrarem que ainda há reimpressões/variantes confundidas. Isso preserva o caminho rápido para nomes já reconhecidos e evita aumentar tentativas em todas as cartas.
+
+## Aplicação na025
+
+Rodapé seletivo, diário exportável e origem visível implementados; comparação regional assistida, memória de correções e preferência de lote também disponíveis. Ver [ENTREGA_025.md](ENTREGA_025.md) para escopo e limites. O classificador treinado/calibrado de símbolos e confirmação visual automática continuam dependendo de exemplos e validação física; não confundir comparação por distância com esse treinamento.

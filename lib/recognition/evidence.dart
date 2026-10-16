@@ -122,6 +122,20 @@ class CardEvidence {
         standaloneSets.remove(match[1]!.toLowerCase());
       }
     }
+    // Modern footers often put the collector number on its own line. Require
+    // a separately read set+language pair; never treat a copyright year as CN.
+    if (numbers.isEmpty && sets.length == 1) {
+      for (final line in lowerLines) {
+        final isolated = RegExp(
+          r'^\s*([0-9]{1,5}[A-Za-z★†*]?)\s*$',
+        ).firstMatch(line.text);
+        if (isolated != null) {
+          final number = canonicalNumber(isolated[1]!);
+          final year = int.tryParse(number);
+          if (year == null || year < 1900 || year > 2099) numbers.add(number);
+        }
+      }
+    }
     if (pairs.isEmpty) standaloneSets.addAll(collectorSets);
     final languages = assumeEnglish
         ? <String>{}

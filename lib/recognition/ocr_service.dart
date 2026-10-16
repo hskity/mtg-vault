@@ -37,6 +37,42 @@ class OcrReading {
 
 typedef ReadingNameSelector = String? Function(OcrReading reading);
 
+typedef SinglePrintForName = bool Function(String name);
+
+bool needsEditionFooter(
+  OcrReading reading,
+  Map<String, Object> input, {
+  bool singleVerifiedPrint = false,
+}) {
+  final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
+  if (evidence.setCode != null &&
+      evidence.number != null &&
+      !evidence.numberCorrected &&
+      !evidence.conflicting)
+    return false;
+  if (input['deadlineUtcMs'] case final int deadline) {
+    if (DateTime.now().millisecondsSinceEpoch + 800 >= deadline) return false;
+  }
+  if (singleVerifiedPrint &&
+      evidence.name != null &&
+      !evidence.conflicting &&
+      evidence.number == null &&
+      evidence.setCode == null)
+    return false;
+  final name = reading.nameHint;
+  final singleton = input['singlePrintForName'] as SinglePrintForName?;
+  if (name != null &&
+      !evidence.conflicting &&
+      evidence.number == null &&
+      evidence.setCode == null &&
+      singleton?.call(name) == true)
+    return false;
+  // Fast mode only spends an extra pass after a known official title. Existing
+  // balanced/rigorous enhancement remains available for unindexed titles.
+  return input['enhanceFooter'] != false ||
+      input['selectiveFooter'] == true && name != null;
+}
+
 bool _hasJapaneseHeader(OcrReading reading) => reading.lines.any(
   (l) =>
       l.top < .18 &&
@@ -210,7 +246,8 @@ class OcrService {
     final request = Map<String, Object>.of(input)
       ..remove('trace')
       ..remove('onPrepared')
-      ..remove('selectName');
+      ..remove('selectName')
+      ..remove('singlePrintForName');
     final details = await memoryBridge.prepare(request);
     final handle = details['handle'] as int;
     try {
@@ -273,7 +310,7 @@ class OcrService {
       }
 
       var reading = await region(plan.titleNames.isEmpty ? 'full' : 'title');
-      var evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
+      final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
       final agrees =
           evidence.name != null &&
           plan.titleNames.any(
@@ -282,7 +319,6 @@ class OcrService {
       if (plan.titleNames.isNotEmpty && !agrees) {
         trace?.mark('targeted_title_fallback');
         reading = await region('full');
-        evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
       }
       if (input['selectName'] != null && reading.nameHint == null) {
         for (final option in [
@@ -309,7 +345,6 @@ class OcrService {
                 option.$2 == 'japanese' && _hasJapaneseHeader(retry)) {
               reading = retry;
               selectedRotation = option.$1;
-              evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
               break;
             }
           } catch (_) {
@@ -318,24 +353,36 @@ class OcrService {
           }
         }
       }
-      if (input['enhanceFooter'] != false &&
-          !(plan.singleVerifiedPrint && agrees) &&
-          (evidence.number == null ||
-              evidence.setCode == null ||
-              evidence.numberCorrected ||
-              evidence.conflicting)) {
+      final finalName = CardEvidence.fromReading(
+        reading,
+        assumeEnglish: true,
+      ).name;
+      if (needsEditionFooter(
+        reading,
+        input,
+        singleVerifiedPrint:
+            plan.singleVerifiedPrint &&
+            finalName != null &&
+            plan.titleNames.any(
+              (n) => canonicalName(n) == canonicalName(finalName),
+            ),
+      )) {
         trace?.mark('footer_retry_start');
-        final footer = await region('footer', rotation: selectedRotation);
-        reading = OcrReading(
-          '${reading.text}\n${footer.text}',
-          [...reading.lines, ...footer.lines]
-            ..sort((a, b) => a.top.compareTo(b.top)),
-          photo: thumb,
-          thumbnail: thumb,
-          quality: quality,
-          nameHint: reading.nameHint,
-        );
-        trace?.mark('footer_retry_done');
+        try {
+          final footer = await region('footer', rotation: selectedRotation);
+          reading = OcrReading(
+            '${reading.text}\n${footer.text}',
+            [...reading.lines, ...footer.lines]
+              ..sort((a, b) => a.top.compareTo(b.top)),
+            photo: thumb,
+            thumbnail: thumb,
+            quality: quality,
+            nameHint: reading.nameHint,
+          );
+          trace?.mark('footer_retry_done');
+        } catch (_) {
+          trace?.mark('footer_retry_failed');
+        }
       }
       return reading;
     } finally {
@@ -350,7 +397,8 @@ class OcrService {
     // Keep diagnostics callbacks on the UI isolate; only image inputs cross.
     final workerInput = Map<String, Object>.of(photoInput)
       ..remove('trace')
-      ..remove('selectName');
+      ..remove('selectName')
+      ..remove('singlePrintForName');
     final details = await compute(prepareOcrInput, workerInput);
     trace?.mark('prepare_done', {
       'width': details['width'],
@@ -388,7 +436,6 @@ class OcrService {
             ..sort((a, b) => a.top.compareTo(b.top));
       var text = result.text;
       var selected = _selectReadingName(OcrReading(text, lines), photoInput);
-      var evidence = CardEvidence.fromReading(selected, assumeEnglish: true);
       var workingCrop = crop;
       if (photoInput['selectName'] != null && selected.nameHint == null) {
         for (final option in [
@@ -454,10 +501,6 @@ class OcrService {
               workingCrop = option == (0, 'latin')
                   ? crop
                   : rotated['bytes'] as Uint8List;
-              evidence = CardEvidence.fromReading(
-                selected,
-                assumeEnglish: true,
-              );
               break;
             }
           } catch (_) {
@@ -465,14 +508,7 @@ class OcrService {
           }
         }
       }
-      if (photoInput['enhanceFooter'] != false &&
-          (photoInput['deadlineUtcMs'] == null ||
-              DateTime.now().millisecondsSinceEpoch <
-                  (photoInput['deadlineUtcMs'] as int)) &&
-          (evidence.number == null ||
-              evidence.setCode == null ||
-              evidence.numberCorrected ||
-              evidence.conflicting)) {
+      if (needsEditionFooter(selected, photoInput)) {
         footerUsed = true;
         trace?.mark('footer_retry_start');
         // At most one extra native OCR call, only when metadata is incomplete.

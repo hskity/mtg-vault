@@ -1,5 +1,7 @@
 # Cronograma de velocidade do MTG Vault
 
+Atualização025: implementados rodapé seletivo do Rápido, conferência de número isolado, diário exportável, origem de escolha, comparação assistida de detalhes, memória limitada de correções e preferência temporária do lote. Ver [ENTREGA_025.md](ENTREGA_025.md). Ganho/precisão físicos e calibração de símbolo/moldura ainda exigem reteste conhecido; comparação visual não confirma automaticamente edição.
+
 Estado vigente024: normalizaçãoENantecipada ealiases oficiais multilíngues implementados; origem/limites emENTREGA_024.md. Precisão de edição é planoemPLANO_PRECISAO_EDICOES_024.md, não classificador já entregue. Registros do último lotePTnão incluemOCR dasfalhas. Seções seguintes preservam histórico.
 
 Estado vigente0.1.23: corrigido+1duranteOCR; açãofoilparaasleituras selecionadas e selecionar todasvisíveis na revisão. Transaçãoatômica, impressão incompatível listada, cancelamentodeOCRconcorrente e proteçãodepausa/falha/desfazer. ConsulteENTREGA_023.md; retestefísicopendente. Seções seguintes sãohistórico.

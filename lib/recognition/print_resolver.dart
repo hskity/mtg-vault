@@ -39,6 +39,16 @@ class Recognition {
       standardAssumed;
   final String? warning;
 
+  String? get choiceBasis => suggestedPrint == null
+      ? null
+      : standardAssumed
+      ? 'standard_assumed'
+      : uniquePrintVerified
+      ? 'unique_catalogue'
+      : exactEvidence
+      ? 'exact_footer'
+      : 'suggested';
+
   /// A suggestion needs a unique best printing by evidence or an explicit inventory default.
   /// Equal evidence stays unresolved, including treatments sharing the same art.
   CardPrint? get suggestedPrint {
@@ -262,6 +272,28 @@ class PrintResolver {
         oracles.length == 1 &&
         RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(oracles.single);
     if (!stale && identified) {
+      // A complete identity response may arrive after an exact endpoint fails.
+      // Recheck its prints before applying the user's inventory default.
+      if (!evidence.conflicting &&
+          !evidence.numberCorrected &&
+          evidence.setCode != null &&
+          evidence.number != null) {
+        final exact = pool
+            .where(
+              (c) =>
+                  c.setCode == evidence.setCode &&
+                  canonicalNumber(c.collectorNumber) == evidence.number,
+            )
+            .toList();
+        if (exact.length == 1)
+          return Recognition([
+            PrintCandidate(
+              exact.single,
+              .97,
+              'Nome, edição e número conferem no catálogo completo.',
+            ),
+          ], exactEvidence: true);
+      }
       final unique = pool.length == 1;
       final chosen = unique
           ? pool.single
