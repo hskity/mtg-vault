@@ -45,4 +45,4 @@ Instalar o APK ARM64 como atualização, sem desinstalar nem limpar dados. Confe
 
 ## APKs e publicação
 
-Destino autorizado: [Release 0.1.26](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.26), como pré-lançamento. Publicação em andamento neste checkpoint. Código compilado será associado à tag v0.1.26; alterações posteriores apenas documentais podem estar na main. Instalação e teste físico desta versão permanecem pendentes.
+Destino autorizado: [Release 0.1.26](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.26), como pré-lançamento. Publicação concluída e conferida: tag v0.1.26 aponta para `73f996b72da77b706d3fd1bfb7292f3d922840c8`; dois APKs de 39.263.640 bytes, SHA256_026.txt de 198 bytes e fontes ZIP/TAR automáticas presentes. Main e tag sincronizadas; o registro final na main é apenas documental. Instalação e teste físico desta versão permanecem pendentes.

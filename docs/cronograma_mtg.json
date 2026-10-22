@@ -123,8 +123,10 @@
   "code_review_026": {
     "date": "2026-10-22",
     "version": "0.1.26+27",
-    "status": "274 testes Flutter, 15 Python e 8 Kotlin aprovados; analyze limpo; APKs assinados validados; publicação em andamento",
+    "status": "274 testes Flutter, 15 Python e 8 Kotlin aprovados; analyze limpo; APKs assinados validados; main/tag/Release publicados e conferidos",
     "report": "REVISAO_CODIGO_026.md",
-    "physical_validation": "pendente"
+    "physical_validation": "pendente",
+    "code_commit": "73f996b72da77b706d3fd1bfb7292f3d922840c8",
+    "release": "http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.26"
   }
 }

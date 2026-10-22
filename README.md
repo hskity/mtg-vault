@@ -6,7 +6,7 @@ Aplicativo Flutter para reconhecer, conferir e organizar impressões físicas de
 
 **0.1.26+27:** listas de resultados/edições sob demanda, metadados reutilizados, recepção de rede limitada por tamanho, consultas tolerantes a falhas de cache, encerramento da API e proteção contra resultados antigos ao trocar coleção. Código e catálogos obsoletos removidos. [Revisão técnica, evidências e próximos passos](docs/REVISAO_CODIGO_026.md).
 
-274 testes Flutter, 15 testes Python e 8 testes Kotlin aprovados; análise estática limpa. Um corpus opt-in não executado. APKs ARM64 normal e diagnóstico compilados e validados com a assinatura original, versão 0.1.26/code2027. Publicação em andamento; [checagens dos APKs](docs/APK_026_CHECKS.txt). Precisão, velocidade, memória e aquecimento no S22 exigem teste físico.
+274 testes Flutter, 15 testes Python e 8 testes Kotlin aprovados; análise estática limpa. Um corpus opt-in não executado. APKs ARM64 normal e diagnóstico compilados e validados com a assinatura original, versão 0.1.26/code2027. [Release 0.1.26](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.26) publicada e conferida com dois APKs, hashes e fontes da tag `73f996b72d`; [checagens dos APKs](docs/APK_026_CHECKS.txt). Precisão, velocidade, memória e aquecimento no S22 exigem teste físico.
 
 ## Funcionalidades
 
