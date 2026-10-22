@@ -1,3 +1,7 @@
+# Validação atual — 0.1.26, 22/10/2026
+
+274 testes Flutter aprovados, um corpus opt-in ignorado; 15 testes Python e 8 testes Kotlin aprovados; análise estática limpa. Resultados dos APKs e limites em [REVISAO_CODIGO_026.md](REVISAO_CODIGO_026.md). Os registros abaixo são históricos, preservados com as versões e datas originais.
+
 # Validação — 7 de outubro de 2026
 
 Flutter 3.47.6, Dart 3.13.5, Java17, Android compile/target36, min24.

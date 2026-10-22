@@ -56,35 +56,44 @@ class RecognitionScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Escolher impressão')),
-    body: ListView(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                recognition.warning ?? 'Encontramos mais de uma possibilidade.',
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Confira edição, número, idioma e variante. A confiança é uma estimativa interna.',
-              ),
-              if (recognition.stale) const Text('Resultados de cache vencido.'),
-              TextButton(
-                onPressed: () => _manual(context),
-                child: const Text('Pesquisar manualmente'),
-              ),
-            ],
+    body: CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  recognition.warning ??
+                      'Encontramos mais de uma possibilidade.',
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Confira edição, número, idioma e variante. A confiança é uma estimativa interna.',
+                ),
+                if (recognition.stale)
+                  const Text('Resultados de cache vencido.'),
+                TextButton(
+                  onPressed: () => _manual(context),
+                  child: const Text('Pesquisar manualmente'),
+                ),
+              ],
+            ),
           ),
         ),
-        for (final candidate in recognition.candidates)
-          PrintOption(
-            card: candidate.card,
-            onSelect: () => _select(context, candidate),
-            note:
-                'Confiança estimada: ${(candidate.confidence * 100).round()}%',
-          ),
+        SliverList.builder(
+          itemCount: recognition.candidates.length,
+          itemBuilder: (_, index) {
+            final candidate = recognition.candidates[index];
+            return PrintOption(
+              card: candidate.card,
+              onSelect: () => _select(context, candidate),
+              note:
+                  'Confiança estimada: ${(candidate.confidence * 100).round()}%',
+            );
+          },
+        ),
       ],
     ),
   );

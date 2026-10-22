@@ -153,8 +153,10 @@ class CatalogDistribution {
 
   Future<void> _readInstalled() async {
     await catalog.load();
-    _base = LocalCatalog(catalog.cache, folder: catalog.folder);
-    await _base!.load();
+    // Snapshot the loaded base: activation replaces maps rather than mutating them.
+    // Avoid reading and decoding the same catalog twice during scanner startup.
+    _base = LocalCatalog(catalog.cache, folder: catalog.folder)
+      ..adoptPrepared(catalog);
     final dir = await directory;
     try {
       final config = File(path.join(dir.path, 'server.txt'));

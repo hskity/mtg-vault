@@ -32,3 +32,7 @@ __pycache__/
 
 # Public reference JPEGs fetched only for opt-in native OCR validation
 /android/app/src/androidTest/assets/reference_022/
+
+# Generated IDE metadata
+*.iml
+.idea/

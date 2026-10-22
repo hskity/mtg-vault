@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
+import 'bounded_response.dart';
 
 /// Small official images for gallery tiles; full resolution remains available in details.
 abstract final class OfficialImages {
@@ -136,7 +137,10 @@ class OfficialImageCache {
               .send(
                 http.AbortableRequest('GET', uri, abortTrigger: abort.future),
               )
-              .then(http.Response.fromStream)
+              .then(
+                (response) =>
+                    readBoundedResponse(response, maxBytes: 10 * 1024 * 1024),
+              )
               .timeout(requestTimeout);
         } finally {
           if (!abort.isCompleted) abort.complete();

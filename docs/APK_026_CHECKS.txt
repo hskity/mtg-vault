@@ -1,0 +1,11 @@
+MTG Vault 0.1.26+27 — validação de APKs em 22/10/2026
+Flutter274 aprovados/1 opt-in ignorado; Python15; Kotlin8; analyze sem problemas.
+{"apk": "MTG_Vault_0.1.26_arm64.apk", "bytes": 39263640, "sha256": "437f708dd755f0f9bc094ad0cd8184ebe02e4ef287b589a2b90b5106b309f615", "version": "0.1.26", "version_code": 2027, "abi": "arm64-v8a", "original_signature": true, "diagnostic": false, "asset_024_identical": true}
+SQLite, câmera e OCR registrados para Android.
+APK contém as classes nativas de SQLite, câmera, OCR e o registrador Flutter.
+Construtores públicos dos registradores ML Kit preservados no DEX.
+
+{"apk": "MTG_Vault_0.1.26_diagnostico_arm64.apk", "bytes": 39263640, "sha256": "2e855701a3a9ac38f24f731c4937fc08ea836d7d59b5180516779d6fb11a5237", "version": "0.1.26", "version_code": 2027, "abi": "arm64-v8a", "original_signature": true, "diagnostic": true, "asset_024_identical": true}
+SQLite, câmera e OCR registrados para Android.
+APK contém as classes nativas de SQLite, câmera, OCR e o registrador Flutter.
+Construtores públicos dos registradores ML Kit preservados no DEX.

@@ -25,6 +25,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
   String _query = '', _sort = 'Nome';
   Map<String, String> _filters = {};
   bool _loading = true, _grid = false;
+  int _loadGeneration = 0;
   String? _error;
 
   @override
@@ -34,11 +35,18 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
+    final collectionId = _collectionId;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final groups = await widget.store.collections();
       final cards = await widget.store.list(
-        collectionId: _collectionId == 0 ? null : _collectionId,
+        collectionId: collectionId == 0 ? null : collectionId,
       );
+      if (!mounted || generation != _loadGeneration) return;
       OfficialImages.prefetch(cards.map((c) => c.thumbnailUri));
       if (mounted)
         setState(() {
@@ -48,7 +56,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
           _error = null;
         });
     } catch (error) {
-      if (mounted)
+      if (mounted && generation == _loadGeneration)
         setState(() {
           _error = error.toString();
           _loading = false;
@@ -305,7 +313,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cards = _visible;
+    final cards = _loading || _error != null ? <CollectionCard>[] : _visible;
     final total = cards.fold<int>(0, (sum, c) => sum + c.quantity);
     return Scaffold(
       appBar: AppBar(
@@ -347,7 +355,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
           ),
           IconButton(
             tooltip: 'Filtros',
-            onPressed: _filterSheet,
+            onPressed: _loading || _error != null ? null : _filterSheet,
             icon: const Icon(Icons.filter_list),
           ),
           IconButton(

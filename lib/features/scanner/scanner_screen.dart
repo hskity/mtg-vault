@@ -255,7 +255,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       trace?.outcome = 'duplicate_rejected';
       trace?.mark('duplicate_rejected');
       _pendingPhoto = null;
-      if (mounted) _pendingPhoto = null;
+      if (!mounted) return null;
       setState(
         () => _status =
             'Já lida. Troque a carta; para uma cópia igual, toque em +1 cópia igual.',
@@ -1268,6 +1268,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           setState(() => _unresolved('Aguardando carta legível…'));
         } else {
           setState(() => _automatic = false);
+          if (!mounted) return;
           showError(
             context,
             'Texto não encontrado. Ajuste foco, iluminação e posição.',
@@ -1348,7 +1349,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         'needs_print_check': recognition.deferredPrintCheck,
         'require_review': recognition.requireReview,
       });
-      if (!current()) return;
+      if (!mounted || !current()) return;
       if (widget.quick) {
         if (recognition.candidates.isEmpty) {
           trace?.outcome = 'not_found';
@@ -1379,6 +1380,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         return;
       }
       _setRoutePaused(true);
+      if (!mounted) return;
       final saved = await Navigator.push<CollectionCard>(
         context,
         MaterialPageRoute(
@@ -1441,7 +1443,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           _unresolved('Leitura não salva. Tentando novamente…');
         });
         debugPrint('Falha na leitura: $error');
-        if (!widget.quick)
+        if (!widget.quick && mounted)
           showError(
             context,
             'Não foi possível ler a carta. Ajuste foco e iluminação e tente novamente.',

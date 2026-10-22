@@ -101,62 +101,77 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
       MaterialPageRoute(
         builder: (choiceContext) => Scaffold(
           appBar: AppBar(title: const Text('Escolher edição')),
-          body: ListView(
-            children: [
-              if (draft.photo != null)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Image.memory(
-                    draft.photo!,
-                    height: 180,
-                    errorBuilder: (_, __, ___) =>
-                        const Icon(Icons.broken_image),
-                  ),
-                ),
-              TextButton.icon(
-                icon: const Icon(Icons.search),
-                label: const Text('Pesquisar outra carta ou edição'),
-                onPressed: () async {
-                  final found = await Navigator.push<CardPrint>(
-                    choiceContext,
-                    MaterialPageRoute(
-                      builder: (_) => SearchScreen(
-                        store: widget.store,
-                        api: widget.api,
-                        selectOnly: true,
-                      ),
-                    ),
-                  );
-                  if (choiceContext.mounted && found != null)
-                    Navigator.pop(choiceContext, found);
-                },
-              ),
-              if (draft.photo != null &&
-                  draft.candidates.length > 1 &&
-                  draft.candidates.map((c) => c.oracleId).toSet().length == 1)
-                TextButton.icon(
-                  icon: const Icon(Icons.compare),
-                  label: const Text('Comparar símbolo e moldura'),
-                  onPressed: () async {
-                    final found = await Navigator.push<CardPrint>(
-                      choiceContext,
-                      MaterialPageRoute(
-                        builder: (_) => PrintDetailsScreen(
-                          photo: draft.photo!,
-                          candidates: draft.candidates,
-                          store: widget.store,
+          body: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    if (draft.photo != null)
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Image.memory(
+                          draft.photo!,
+                          height: 180,
+                          errorBuilder: (_, __, ___) =>
+                              const Icon(Icons.broken_image),
                         ),
                       ),
-                    );
-                    if (choiceContext.mounted && found != null)
-                      Navigator.pop(choiceContext, found);
-                  },
+                    TextButton.icon(
+                      icon: const Icon(Icons.search),
+                      label: const Text('Pesquisar outra carta ou edição'),
+                      onPressed: () async {
+                        final found = await Navigator.push<CardPrint>(
+                          choiceContext,
+                          MaterialPageRoute(
+                            builder: (_) => SearchScreen(
+                              store: widget.store,
+                              api: widget.api,
+                              selectOnly: true,
+                            ),
+                          ),
+                        );
+                        if (choiceContext.mounted && found != null)
+                          Navigator.pop(choiceContext, found);
+                      },
+                    ),
+                    if (draft.photo != null &&
+                        draft.candidates.length > 1 &&
+                        draft.candidates
+                                .map((c) => c.oracleId)
+                                .toSet()
+                                .length ==
+                            1)
+                      TextButton.icon(
+                        icon: const Icon(Icons.compare),
+                        label: const Text('Comparar símbolo e moldura'),
+                        onPressed: () async {
+                          final found = await Navigator.push<CardPrint>(
+                            choiceContext,
+                            MaterialPageRoute(
+                              builder: (_) => PrintDetailsScreen(
+                                photo: draft.photo!,
+                                candidates: draft.candidates,
+                                store: widget.store,
+                              ),
+                            ),
+                          );
+                          if (choiceContext.mounted && found != null)
+                            Navigator.pop(choiceContext, found);
+                        },
+                      ),
+                  ],
                 ),
-              for (final c in draft.candidates)
-                PrintOption(
-                  card: c,
-                  onSelect: () => Navigator.pop(choiceContext, c),
-                ),
+              ),
+              SliverList.builder(
+                itemCount: draft.candidates.length,
+                itemBuilder: (_, index) {
+                  final card = draft.candidates[index];
+                  return PrintOption(
+                    card: card,
+                    onSelect: () => Navigator.pop(choiceContext, card),
+                  );
+                },
+              ),
             ],
           ),
         ),

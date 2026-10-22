@@ -70,9 +70,12 @@ class CollectionCard {
   final DateTime dateAdded;
   final String? cardJson;
   final DateTime? priceDate;
-  Map<String, dynamic> get metadata => cardJson == null
-      ? <String, dynamic>{}
-      : jsonDecode(cardJson!) as Map<String, dynamic>;
+  // Immutable cardJson allows one decode per row, shared by filters and export.
+  late final Map<String, dynamic> metadata = Map.unmodifiable(
+    cardJson == null
+        ? <String, dynamic>{}
+        : jsonDecode(cardJson!) as Map<String, dynamic>,
+  );
   String get rarity => metadata['rarity'] as String? ?? '';
   String get typeLine => metadata['type_line'] as String? ?? '';
   List<String> get colors {

@@ -92,93 +92,101 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Buscar carta e edição')),
-    body: ListView(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
+    body: CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
           child: Column(
             children: [
-              TextField(
-                controller: _query,
-                enabled: !_busy,
-                decoration: const InputDecoration(labelText: 'Nome da carta'),
-                onSubmitted: (_) => _search(),
-              ),
-              TextField(
-                controller: _set,
-                enabled: !_busy,
-                decoration: const InputDecoration(
-                  labelText: 'Código da edição (opcional)',
-                  hintText: 'm11',
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: _query,
+                      enabled: !_busy,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome da carta',
+                      ),
+                      onSubmitted: (_) => _search(),
+                    ),
+                    TextField(
+                      controller: _set,
+                      enabled: !_busy,
+                      decoration: const InputDecoration(
+                        labelText: 'Código da edição (opcional)',
+                        hintText: 'm11',
+                      ),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue: _language,
+                      decoration: const InputDecoration(labelText: 'Idioma'),
+                      items:
+                          [
+                                '',
+                                'en',
+                                'pt',
+                                'es',
+                                'fr',
+                                'de',
+                                'it',
+                                'ja',
+                                'ko',
+                                'ru',
+                                'zhs',
+                                'zht',
+                              ]
+                              .map(
+                                (l) => DropdownMenuItem(
+                                  value: l,
+                                  child: Text(
+                                    l.isEmpty ? 'Todos' : languageLabel(l),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                      onChanged: _busy
+                          ? null
+                          : (value) => setState(() => _language = value!),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _busy ? null : _search,
+                      child: Text(_busy ? 'Buscando…' : 'Buscar impressões'),
+                    ),
+                  ],
                 ),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: _language,
-                decoration: const InputDecoration(labelText: 'Idioma'),
-                items:
-                    [
-                          '',
-                          'en',
-                          'pt',
-                          'es',
-                          'fr',
-                          'de',
-                          'it',
-                          'ja',
-                          'ko',
-                          'ru',
-                          'zhs',
-                          'zht',
-                        ]
-                        .map(
-                          (l) => DropdownMenuItem(
-                            value: l,
-                            child: Text(l.isEmpty ? 'Todos' : languageLabel(l)),
-                          ),
-                        )
-                        .toList(),
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _language = value!),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: _busy ? null : _search,
-                child: Text(_busy ? 'Buscando…' : 'Buscar impressões'),
-              ),
+              if (_busy) const LinearProgressIndicator(),
+              if (_stale && !_busy && _error == null)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text('Resultados de cache vencido.'),
+                ),
+              if (_error != null)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_error!),
+                  ),
+                )
+              else if (_cards.isEmpty)
+                Center(
+                  child: Text(
+                    _searched && !_busy
+                        ? 'Nenhuma impressão encontrada. Revise os filtros.'
+                        : 'Pesquise e selecione a edição correta.',
+                  ),
+                ),
             ],
           ),
         ),
-        if (_busy) const LinearProgressIndicator(),
-        if (_stale && !_busy && _error == null)
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: Text('Resultados de cache vencido.'),
-          ),
-        _error != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(_error!),
-                ),
-              )
-            : _cards.isEmpty
-            ? Center(
-                child: Text(
-                  _searched && !_busy
-                      ? 'Nenhuma impressão encontrada. Revise os filtros.'
-                      : 'Pesquise e selecione a edição correta.',
-                ),
-              )
-            : ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _cards.length,
-                itemBuilder: (_, index) {
-                  final card = _cards[index];
-                  return PrintOption(card: card, onSelect: () => _select(card));
-                },
-              ),
+        SliverList.builder(
+          itemCount: _cards.length,
+          itemBuilder: (_, index) {
+            final card = _cards[index];
+            return PrintOption(card: card, onSelect: () => _select(card));
+          },
+        ),
       ],
     ),
   );

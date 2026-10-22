@@ -112,7 +112,7 @@ class ScanDecisionJournal {
     await _tails[cache];
     return const JsonEncoder.withIndent('  ').convert({
       'format': 1,
-      'app_version': '0.1.25',
+      'app_version': '0.1.26',
       'max_records': maxRecords,
       'notice':
           'Metadados locais das últimas tentativas; sem fotos. '

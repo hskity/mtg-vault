@@ -3,10 +3,6 @@ package br.com.henrique.mtg_vault
 import android.app.Activity
 import android.graphics.Bitmap
 import android.os.SystemClock
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../domain/card_print.dart';
 import 'api_cache.dart';
+import 'bounded_response.dart';
 
 class ScryfallException implements Exception {
   const ScryfallException(this.message);
@@ -47,11 +48,17 @@ class ScryfallClient {
   int _queued = 0;
   int get queued => _queued;
   int get hotPayloadBytes => _hotBytes;
+  bool _closed = false;
   DateTime? _lastRequest;
   DateTime? _blockedUntil;
   static const _ttl = Duration(days: 7);
 
+  void _checkOpen() {
+    if (_closed) throw const ScryfallException('Consulta encerrada.');
+  }
+
   void _remember(String key, CacheEntry entry) {
+    if (_closed) return;
     final previous = _recent.remove(key);
     if (previous != null) _hotBytes -= previous.body.length * 2;
     final size =
@@ -211,6 +218,7 @@ class ScryfallClient {
     bool refresh = false,
     bool Function()? current,
   }) async {
+    _checkOpen();
     // Coalesce ordinary reads of one URI, while keeping download cancellation independent.
     if (!refresh && current == null) {
       final key = uri.toString();
@@ -244,7 +252,14 @@ class ScryfallClient {
     checkCurrent();
     final cacheTiming = Stopwatch()..start();
     final key = uri.toString(), hot = _recent[uri.toString()];
-    final stored = hot ?? await cache.readCache(key);
+    CacheEntry? stored = hot;
+    if (stored == null) {
+      try {
+        stored = await cache.readCache(key);
+      } catch (error) {
+        debugPrint('MTG_API cache_read_failed type=${error.runtimeType}');
+      }
+    }
     checkCurrent();
     if (hot == null && stored != null) _remember(key, stored);
     if (!refresh &&
@@ -266,6 +281,7 @@ class ScryfallClient {
       debugPrint(
         'MTG_API ${uri.path} queue_wait=${queueTiming.elapsedMilliseconds}ms queued=$_queued',
       );
+      _checkOpen();
       checkCurrent();
       return await _request(
         uri,
@@ -320,6 +336,7 @@ class ScryfallClient {
     if (current != null && !current()) {
       throw const ScryfallException('Download cancelado.');
     }
+    _checkOpen();
     _lastRequest = DateTime.now();
     http.Response response;
     try {
@@ -337,7 +354,10 @@ class ScryfallClient {
         });
         response = await _client
             .send(request)
-            .then(http.Response.fromStream)
+            .then(
+              (response) =>
+                  readBoundedResponse(response, maxBytes: 8 * 1024 * 1024),
+            )
             .timeout(requestTimeout);
       } finally {
         if (!abort.isCompleted) abort.complete();
@@ -373,7 +393,12 @@ class ScryfallClient {
         response.statusCode == 404 ? const Duration(hours: 1) : _ttl,
       ),
     );
-    await cache.writeCache(key, entry);
+    try {
+      await cache.writeCache(key, entry);
+    } catch (error) {
+      // Optional cache persistence cannot invalidate a successful lookup.
+      debugPrint('MTG_API cache_write_failed type=${error.runtimeType}');
+    }
     _remember(key, entry);
     debugPrint(
       'MTG_API ${uri.path} status=${response.statusCode} network_and_cache=${timing.elapsedMilliseconds}ms',
@@ -449,6 +474,9 @@ class ScryfallClient {
   }
 
   void close() {
+    _closed = true;
+    _recent.clear();
+    _hotBytes = 0;
     if (_ownsClient) _client.close();
   }
 }

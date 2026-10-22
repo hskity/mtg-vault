@@ -76,18 +76,21 @@ void main() {
         }
         expect(find.text('Escanear carta'), findsNothing);
         expect(tester.takeException(), isNull);
-        await tester.runAsync(() async {
-          final image =
-              await (boundary.currentContext!.findRenderObject()
-                      as RenderRepaintBoundary)
-                  .toImage(pixelRatio: 1.5);
-          final bytes = (await image.toByteData(
-            format: ui.ImageByteFormat.png,
-          ))!;
-          await Directory('docs').create(recursive: true);
-          await File('docs/home.png').writeAsBytes(bytes.buffer.asUint8List());
-          image.dispose();
-        });
+        final screenshotPath = Platform.environment['MTG_HOME_SCREENSHOT'];
+        if (screenshotPath != null)
+          await tester.runAsync(() async {
+            final image =
+                await (boundary.currentContext!.findRenderObject()
+                        as RenderRepaintBoundary)
+                    .toImage(pixelRatio: 1.5);
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            final screenshot = File(screenshotPath);
+            await screenshot.parent.create(recursive: true);
+            await screenshot.writeAsBytes(bytes.buffer.asUint8List());
+            image.dispose();
+          });
       } finally {
         api.close();
         await tester.runAsync(store.close);

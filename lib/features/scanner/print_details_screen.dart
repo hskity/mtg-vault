@@ -99,32 +99,56 @@ class _PrintDetailsScreenState extends State<PrintDetailsScreen> {
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('Conferir símbolo e moldura')),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          Image.memory(
-            widget.photo,
-            height: 210,
-            errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
-          ),
-          const Text(
-            'Compare símbolo, moldura e número do rodapé. A ordem visual é uma sugestão; toque em Selecionar para confirmar a edição.',
-          ),
-          if (_loading) const LinearProgressIndicator(),
-          if (_error != null) Text(_error!),
-          if (!_loading)
-            Text(
-              '${_ranked.length} de ${widget.candidates.length} impressões comparadas. Referências em inglês; enquadramento, idioma e reflexos podem alterar a ordem.',
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.all(12),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      Image.memory(
+                        widget.photo,
+                        height: 210,
+                        errorBuilder: (_, __, ___) =>
+                            const Icon(Icons.broken_image),
+                      ),
+                      const Text(
+                        'Compare símbolo, moldura e número do rodapé. A ordem visual é uma sugestão; toque em Selecionar para confirmar a edição.',
+                      ),
+                      if (_loading) const LinearProgressIndicator(),
+                      if (_error != null) Text(_error!),
+                      if (!_loading)
+                        Text(
+                          '${_ranked.length} de ${widget.candidates.length} impressões comparadas. Referências em inglês; enquadramento, idioma e reflexos podem alterar a ordem.',
+                        ),
+                    ],
+                  ),
+                ),
+                SliverList.builder(
+                  itemCount: ordered.length,
+                  itemBuilder: (_, index) {
+                    final c = ordered[index];
+                    return Column(
+                      children: [
+                        if (_hints.contains(c.id))
+                          const Text(
+                            'Parecida com uma impressão que você corrigiu · confira',
+                          ),
+                        if (rankedIds.contains(c.id))
+                          const Text('Sugestão visual · não confirma a edição'),
+                        PrintOption(
+                          card: c,
+                          onSelect: () => Navigator.pop(context, c),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
             ),
-          for (final c in ordered) ...[
-            if (_hints.contains(c.id))
-              const Text(
-                'Parecida com uma impressão que você corrigiu · confira',
-              ),
-            if (rankedIds.contains(c.id))
-              const Text('Sugestão visual · não confirma a edição'),
-            PrintOption(card: c, onSelect: () => Navigator.pop(context, c)),
-          ],
+          ),
         ],
       ),
     );
