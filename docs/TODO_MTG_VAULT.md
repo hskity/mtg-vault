@@ -1,5 +1,7 @@
 # Próxima alteração do MTG Vault
 
+Atualização 0.1.27: diagnóstico de sessão longa recuperado, controles separados do preview, aviso único de cópia/desfazer e OCR chinês com preferência de idioma. Evidências, limites e reteste em [ENTREGA_027.md](ENTREGA_027.md). Comparação física de lote conhecido e desempenho sustentado permanecem pendentes.
+
 Atualização 0.1.26: revisão técnica com listas sob demanda, metadados reutilizados, limites de download durante recepção, cache tolerante a falhas, encerramento da API, proteção de troca de coleção e limpeza de legado. Detalhes e próximos passos em [REVISAO_CODIGO_026.md](REVISAO_CODIGO_026.md). Reteste físico pendente; seções anteriores preservam histórico.
 
 Atualização025: implementados rodapé seletivo do Rápido, conferência de número isolado, diário exportável, origem de escolha, comparação assistida de detalhes, memória limitada de correções e preferência temporária do lote. Ver [ENTREGA_025.md](ENTREGA_025.md). Ganho/precisão físicos e calibração de símbolo/moldura ainda exigem reteste conhecido; comparação visual não confirma automaticamente edição.

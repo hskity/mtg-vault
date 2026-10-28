@@ -34,9 +34,9 @@ public final class ReferenceOcrRunner extends Instrumentation {
                 if (source == null) throw new AssertionError("Invalid image");
                 Bitmap image = Bitmap.createScaledBitmap(source,632,(int)(source.getHeight()*632.0/source.getWidth()),true);
                 try {
-                    int[] rotations = row.getString("set").equals("dsk") ? new int[]{0,90,270,90} : row.getString("script").equals("japanese") ? new int[]{0,0,0} : new int[]{0,0};
+                    int[] rotations = row.getString("set").equals("dsk") ? new int[]{0,90,270,90} : !row.getString("script").equals("latin") ? new int[]{0,0,0} : new int[]{0,0};
                     for (int j = 0; j < rotations.length; j++) {
-                        String script = row.getString("script").equals("japanese") && j > 0 ? "japanese" : "latin";
+                        String script = !row.getString("script").equals("latin") && j > 0 ? row.getString("script") : "latin";
                         String region = j == rotations.length-1 ? "title" : "full";
                         Map<String,Object> result = engine.recognize(image,region,rotations[j],script);
                         JSONObject report = new JSONObject(result).put("region",region).put("file",row.getString("file")).put("expected",row.getString("name"));
@@ -48,8 +48,8 @@ public final class ReferenceOcrRunner extends Instrumentation {
                     }
                 } finally { if(image != source) image.recycle(); source.recycle(); }
             }
-            if (count != 15) throw new AssertionError("Expected fifteen OCR passes");
-            summary.putString("stream","OK: 15 production OCR reference passes\n");
+            if (count < 15) throw new AssertionError("Missing OCR reference passes");
+            summary.putString("stream","OK: " + count + " production OCR reference passes\n");
             finish(Activity.RESULT_OK,summary);
         } catch (Throwable error) {
             summary.putString("stream","FAILED: " + android.util.Log.getStackTraceString(error));

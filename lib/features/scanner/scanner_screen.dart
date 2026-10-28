@@ -11,6 +11,7 @@ import 'catalog_screen.dart';
 import '../../data/api_cache.dart';
 import '../../recognition/screen_awake.dart';
 import '../../recognition/scan_profile.dart';
+import '../../recognition/ocr_language.dart';
 import '../../recognition/visual_experiment.dart';
 import 'edition_library_screen.dart';
 
@@ -91,6 +92,11 @@ class _ScannerScreenState extends State<ScannerScreen>
   List<ScanDraft> _drafts = [];
   late final _library = EditionLibrary(widget.store);
   ScanProfile _profile = ScanProfile.balanced;
+  OcrLanguage _ocrLanguage = OcrLanguage.automatic;
+  ScanDraft? _copyNotice;
+  Timer? _copyNoticeTimer;
+  int _copyNoticeCount = 0;
+  bool _undoCopySaving = false;
   Uint8List? _pendingPhoto;
   String? _pendingRecognizedName;
   bool _visualExperiment = false;
@@ -122,6 +128,7 @@ class _ScannerScreenState extends State<ScannerScreen>
 
   void _setRoutePaused(bool value) {
     _routePaused = value;
+    if (value) _clearCopyNotice();
     _syncAwake();
   }
 
@@ -203,6 +210,13 @@ class _ScannerScreenState extends State<ScannerScreen>
             (p) => p.name == stored.body,
             orElse: () => ScanProfile.balanced,
           );
+        final language = await widget.store.readCache(
+          'mtg-local:scanner:ocr-language',
+        );
+        _ocrLanguage = OcrLanguage.values.firstWhere(
+          (v) => v.name == language?.body,
+          orElse: () => OcrLanguage.automatic,
+        );
         await _library.load();
         await _visual.load(_library);
         await _distribution.load();
@@ -402,6 +416,7 @@ class _ScannerScreenState extends State<ScannerScreen>
 
   Future<void> _sameCopy() async {
     if (_copySaving ||
+        _undoCopySaving ||
         _routePaused ||
         !_foreground ||
         _userPaused ||
@@ -444,33 +459,46 @@ class _ScannerScreenState extends State<ScannerScreen>
       });
       // Explicit copy feedback is independent of an OCR that is still finishing.
       _traceEvent('copy_feedback_requested', {'draft_id': clone.id});
-      await ScanFeedback.accepted();
+      unawaited(ScanFeedback.accepted());
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Uma cópia igual guardada.'),
-          action: SnackBarAction(
-            label: 'Desfazer',
-            onPressed: () async {
-              try {
-                await widget.store.removeScanDraft(clone.id);
-                _traceEvent('copy_undone', {'draft_id': clone.id});
-                if (mounted)
-                  setState(() {
-                    _drafts.removeWhere((d) => d.id == clone.id);
-                    _measureSession();
-                  });
-              } catch (_) {
-                if (mounted) showError(context, 'Não foi possível desfazer.');
-              }
-            },
-          ),
-        ),
-      );
+      _copyNoticeTimer?.cancel();
+      setState(() {
+        _copyNotice = clone;
+        _copyNoticeCount++;
+      });
+      _copyNoticeTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted && !_undoCopySaving) setState(_clearCopyNotice);
+      });
     } catch (_) {
       if (mounted) showError(context, 'Não foi possível guardar a cópia.');
     } finally {
       if (mounted) setState(() => _copySaving = false);
+    }
+  }
+
+  void _clearCopyNotice() {
+    _copyNoticeTimer?.cancel();
+    _copyNotice = null;
+    _copyNoticeCount = 0;
+  }
+
+  Future<void> _undoCopy() async {
+    final draft = _copyNotice;
+    if (draft == null || _undoCopySaving) return;
+    setState(() => _undoCopySaving = true);
+    try {
+      await widget.store.removeScanDraft(draft.id);
+      _traceEvent('copy_undone', {'draft_id': draft.id});
+      if (mounted)
+        setState(() {
+          _drafts.removeWhere((d) => d.id == draft.id);
+          _measureSession();
+          if (_copyNotice?.id == draft.id) _clearCopyNotice();
+        });
+    } catch (_) {
+      if (mounted) showError(context, 'Não foi possível desfazer.');
+    } finally {
+      if (mounted) setState(() => _undoCopySaving = false);
     }
   }
 
@@ -525,6 +553,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (confirmed != true || !mounted) return;
       ++_sessionId;
       ++_attemptId;
+      _clearCopyNotice();
       _clearTraceWaiting('session_reset');
       _pendingPhoto = null;
       _feedbackPending = false;
@@ -1016,6 +1045,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     WidgetsBinding.instance.removeObserver(this);
     _sessionId++;
     _attemptId++;
+    _clearCopyNotice();
     _releaseCamera();
     unawaited(
       _ocr.close().catchError((Object error) {
@@ -1075,7 +1105,10 @@ class _ScannerScreenState extends State<ScannerScreen>
             entryKind: _traceEntryKind,
           )
         : null;
-    trace?.mark('capture_start', {'policy': 'initial_and_manual_only'});
+    trace?.mark('capture_start', {
+      'policy': 'initial_and_manual_only',
+      'ocr_language': _ocrLanguage.name,
+    });
     bool current() => _current(generation, session, attempt);
     final timing = Stopwatch()..start();
     var previousMs = 0;
@@ -1148,6 +1181,8 @@ class _ScannerScreenState extends State<ScannerScreen>
               'width': guide.width,
               'height': guide.height,
               'enhanceFooter': _profile.enhanceFooter,
+              'ocrLanguage': _ocrLanguage,
+              'sidewaysTitle': _landscapeGuide,
               'selectiveFooter': true,
               'singlePrintForName': (String name) =>
                   _catalogEnabled && _catalog.identity(name).length == 1,
@@ -1176,6 +1211,8 @@ class _ScannerScreenState extends State<ScannerScreen>
                   'width': guide.width,
                   'height': guide.height,
                   'enhanceFooter': _profile.enhanceFooter,
+                  'ocrLanguage': _ocrLanguage,
+                  'sidewaysTitle': _landscapeGuide,
                   'selectiveFooter': true,
                   'singlePrintForName': (String name) =>
                       _catalogEnabled && _catalog.identity(name).length == 1,
@@ -1487,6 +1524,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           elapsedMs: timing.elapsedMilliseconds,
           draftId: decisionDraftId,
           preferredSet: _batchSet,
+          ocrLanguage: _ocrLanguage.name,
         ),
       );
       mark('finished');
@@ -1764,6 +1802,32 @@ class _ScannerScreenState extends State<ScannerScreen>
                               : v.trim().toLowerCase(),
                         ),
                       ),
+                      DropdownButtonFormField<OcrLanguage>(
+                        initialValue: _ocrLanguage,
+                        decoration: const InputDecoration(
+                          labelText: 'Idioma da leitura',
+                        ),
+                        items: OcrLanguage.values
+                            .map(
+                              (v) => DropdownMenuItem(
+                                value: v,
+                                child: Text(v.label),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) async {
+                          if (value == null) return;
+                          update(() => _ocrLanguage = value);
+                          try {
+                            await widget.store.writeCache(
+                              'mtg-local:scanner:ocr-language',
+                              CacheEntry(value.name, DateTime.utc(2100)),
+                            );
+                          } catch (_) {
+                            /* The selected script still applies to this screen. */
+                          }
+                        },
+                      ),
                       const Text('Modo de leitura'),
                       DropdownButton<ScanProfile>(
                         value: _profile,
@@ -1876,31 +1940,25 @@ class _ScannerScreenState extends State<ScannerScreen>
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.black,
-    body: LayoutBuilder(
-      builder: (context, constraints) {
-        _viewport = Size(constraints.maxWidth, constraints.maxHeight);
-        final ratio = _landscapeGuide ? 88 / 63 : 63 / 88;
-        final width = math.min(
-          constraints.maxWidth * .8,
-          constraints.maxHeight * .46 * ratio,
-        );
-        final height = width / ratio;
-        final portraitHeight = math.min(
-          constraints.maxHeight * .46,
-          constraints.maxWidth * .8 * 88 / 63,
-        );
-        _guide = Rect.fromLTWH(
-          (constraints.maxWidth - width) / 2,
-          constraints.maxHeight * .22 + (portraitHeight - height) / 2,
-          width,
-          height,
-        );
-        final camera = _camera;
-        final preview = camera?.value.previewSize;
-        return Stack(
+  Widget _capturePreview() => LayoutBuilder(
+    builder: (context, constraints) {
+      _viewport = Size(constraints.maxWidth, constraints.maxHeight);
+      final ratio = _landscapeGuide ? 88 / 63 : 63 / 88;
+      final width = math.min(
+        constraints.maxWidth * .84,
+        math.max(1, constraints.maxHeight - 44) * .90 * ratio,
+      );
+      final height = width / ratio;
+      _guide = Rect.fromLTWH(
+        (constraints.maxWidth - width) / 2,
+        (constraints.maxHeight - height - 28) / 2,
+        width,
+        height,
+      );
+      final camera = _camera;
+      final preview = camera?.value.previewSize;
+      return ClipRect(
+        child: Stack(
           fit: StackFit.expand,
           children: [
             if (camera != null && preview != null && camera.value.isInitialized)
@@ -1930,6 +1988,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                 rect: _guide!,
                 child: IgnorePointer(
                   child: DecoratedBox(
+                    key: const ValueKey('capture-guide'),
                     decoration: BoxDecoration(
                       border: Border.all(color: _signalColor, width: 3),
                       borderRadius: BorderRadius.circular(16),
@@ -1960,292 +2019,391 @@ class _ScannerScreenState extends State<ScannerScreen>
                   ),
                 ),
               ),
-            SafeArea(
-              child: Column(
-                children: [
-                  Container(
-                    color: Colors.black54,
-                    child: Row(
-                      children: [
-                        IconButton(
-                          onPressed: () => Navigator.pop(context),
-                          icon: const Icon(Icons.arrow_back),
+          ],
+        ),
+      );
+    },
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = _camera;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Fixed reserved panes keep controls and feedback outside the camera.
+            final panelHeight = math.min(300.0, constraints.maxHeight * .38);
+            return Column(
+              children: [
+                Container(
+                  color: Colors.black54,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                      Expanded(
+                        child: Text(
+                          widget.quick ? 'Scanner Rápido' : 'Escanear carta',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        Expanded(
-                          child: Text(
-                            widget.quick ? 'Scanner Rápido' : 'Escanear carta',
-                          ),
-                        ),
-                        if (widget.quick)
-                          IconButton(
-                            tooltip: 'Resetar sessão',
-                            onPressed:
-                                _copySaving ||
-                                    _recovering ||
-                                    _routePaused ||
-                                    _drafts.isEmpty
-                                ? null
-                                : _resetSession,
-                            icon: const Icon(Icons.restart_alt),
-                          ),
+                      ),
+                      if (widget.quick)
                         IconButton(
-                          tooltip: _landscapeGuide
-                              ? 'Carta em pé'
-                              : 'Carta deitada / Rooms',
-                          onPressed: _working || _focusing
+                          tooltip: 'Resetar sessão',
+                          onPressed:
+                              _copySaving ||
+                                  _recovering ||
+                                  _routePaused ||
+                                  _drafts.isEmpty
                               ? null
-                              : () {
-                                  _quality.reset();
-                                  _latestFrame = null;
-                                  _latestSample = null;
-                                  setState(
-                                    () => _landscapeGuide = !_landscapeGuide,
-                                  );
-                                },
-                          icon: Icon(
-                            _landscapeGuide
-                                ? Icons.crop_portrait
-                                : Icons.crop_landscape,
-                          ),
+                              : _resetSession,
+                          icon: const Icon(Icons.restart_alt),
                         ),
-                        IconButton(
-                          tooltip: 'Lanterna',
-                          onPressed: _flash,
-                          icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
+                      IconButton(
+                        tooltip: _landscapeGuide
+                            ? 'Carta em pé'
+                            : 'Carta deitada / Rooms',
+                        onPressed: _working || _focusing
+                            ? null
+                            : () {
+                                _quality.reset();
+                                _latestFrame = null;
+                                _latestSample = null;
+                                setState(
+                                  () => _landscapeGuide = !_landscapeGuide,
+                                );
+                              },
+                        icon: Icon(
+                          _landscapeGuide
+                              ? Icons.crop_portrait
+                              : Icons.crop_landscape,
                         ),
-                      ],
-                    ),
+                      ),
+                      IconButton(
+                        tooltip: 'Pesquisar manualmente',
+                        onPressed: _working || _userPaused ? null : _manual,
+                        icon: const Icon(Icons.search),
+                      ),
+                      IconButton(
+                        tooltip: 'Lanterna',
+                        onPressed: _flash,
+                        icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
+                      ),
+                    ],
                   ),
-                  if (camera != null)
-                    Container(
-                      margin: const EdgeInsets.all(12),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.black87,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.circle, size: 14, color: _signalColor),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _userPaused
-                                      ? 'Pausado'
-                                      : _working
-                                      ? 'Lendo carta…'
-                                      : _qualityError ?? _quality.state.message,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  Material(
-                    color: Colors.black87,
-                    child: TextButton.icon(
-                      onPressed: _working ? null : _pickProfile,
-                      icon: const Icon(Icons.speed),
-                      label: Text('Modo: ${_profile.label}'),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (widget.quick)
-                    Container(
-                      color: Colors.black87,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextButton.icon(
-                              onPressed: _routePaused ? null : _pauseOrResume,
-                              icon: Icon(
-                                _userPaused ? Icons.play_arrow : Icons.pause,
-                              ),
-                              label: Text(_userPaused ? 'Retomar' : 'Pausar'),
-                            ),
-                          ),
-                          Expanded(
-                            child: TextButton.icon(
-                              onPressed: _userPaused || _routePaused
-                                  ? null
-                                  : _skipAttempt,
-                              icon: const Icon(Icons.skip_next),
-                              label: const Text('Pular tentativa'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight * .27,
-                    ),
-                    child: SingleChildScrollView(
-                      child: Container(
-                        color: Colors.black87,
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
                           children: [
-                            if (widget.quick)
-                              Text(
-                                '${_drafts.length} leituras guardadas · $_unresolvedCount sem sugestão de edição',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            if (_batchSet != null)
-                              Text(
-                                'Lote ${_batchSet!.toUpperCase()} · preferência pela básica, sem confirmar edição',
-                              ),
-                            if (widget.quick && _drafts.isNotEmpty) ...[
-                              Material(
-                                color: Colors.transparent,
-                                child: ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: _drafts.last.photo == null
-                                      ? const Icon(Icons.style)
-                                      : Image.memory(
-                                          _drafts.last.photo!,
-                                          width: 40,
-                                          errorBuilder: (_, __, ___) =>
-                                              const Icon(Icons.style),
-                                        ),
-                                  title: Text(
-                                    (_drafts.last.inferred &&
-                                                _drafts.last.selected != null
-                                            ? 'Sugestão: ${_drafts.last.selected!.displayName}'
-                                            : _drafts
-                                                  .last
-                                                  .selected
-                                                  ?.displayName) ??
-                                        _drafts.last.recognizedName ??
-                                        (_drafts.last.unresolved
-                                            ? 'Foto não resolvida'
-                                            : 'Impressão pendente'),
-                                    maxLines: 1,
-                                  ),
-                                  subtitle: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _drafts.last.selected == null
-                                            ? 'Edição não identificada — revisar'
-                                            : '${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
-                                      ),
-                                      if (_drafts.last.selected != null)
-                                        PrintChoiceBadge(
-                                          basis: _drafts.last.printChoiceBasis,
-                                          needsReview:
-                                              _drafts.last.inferred ||
-                                              _drafts.last.needsPrintCheck,
-                                        ),
-                                    ],
-                                  ),
-                                  onTap: _working
-                                      ? null
-                                      : () => _reviewSession(editLast: true),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed:
-                                    _copySaving ||
-                                        _routePaused ||
-                                        _userPaused ||
-                                        !_drafts.last.finishValid
-                                    ? null
-                                    : _sameCopy,
-                                child: const Text('+1 cópia igual'),
-                              ),
-                            ],
-                            if (_pendingPhoto != null && widget.quick)
-                              TextButton(
-                                onPressed: _working || _userPaused
-                                    ? null
-                                    : _saveUnresolved,
-                                child: const Text('Guardar foto para revisão'),
-                              ),
-                            if (_error != null)
-                              Text(_error!)
-                            else
-                              Text(
-                                _status,
+                            Icon(Icons.circle, size: 12, color: _signalColor),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                _userPaused
+                                    ? 'Pausado'
+                                    : _working
+                                    ? 'Lendo carta…'
+                                    : _qualityError ?? _quality.state.message,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                            if (_error != null)
-                              TextButton(
-                                onPressed: _initialize,
-                                child: const Text('Tentar câmera novamente'),
-                              ),
-                            if (_working) const LinearProgressIndicator(),
-                            if (!widget.quick)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
-                                child: Text(
-                                  'Carta em pé. Alinhe as bordas; nome e rodapé visíveis. Toque para focar.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                              ),
-                            Row(
-                              children: [
-                                IconButton(
-                                  tooltip: 'Ajustes',
-                                  onPressed: _working || camera == null
-                                      ? null
-                                      : _settings,
-                                  icon: const Icon(Icons.tune),
-                                ),
-                                if (widget.quick) ...[
-                                  Expanded(
-                                    child: OutlinedButton(
-                                      onPressed: _working
-                                          ? null
-                                          : _reviewSession,
-                                      child: const Text(
-                                        'Revisar sessão',
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                Expanded(
-                                  child: FilledButton(
-                                    onPressed:
-                                        _working ||
-                                            _userPaused ||
-                                            camera == null
-                                        ? null
-                                        : _captureManually,
-                                    child: const Text(
-                                      'Capturar',
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            TextButton(
-                              onPressed: _working || _userPaused
-                                  ? null
-                                  : _manual,
-                              child: const Text('Pesquisar manualmente'),
                             ),
                           ],
                         ),
                       ),
                     ),
+                    SizedBox(
+                      width: constraints.maxWidth * .42,
+                      child: TextButton(
+                        onPressed: _working ? null : _pickProfile,
+                        child: Text(
+                          'Modo: ${_profile.label}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: SizedBox(
+                    key: const ValueKey('scanner-preview'),
+                    width: double.infinity,
+                    child: _capturePreview(),
                   ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
+                ),
+                SizedBox(
+                  key: const ValueKey('scanner-controls'),
+                  height: panelHeight,
+                  child: ColoredBox(
+                    color: Colors.black87,
+                    child: Column(
+                      children: [
+                        if (widget.quick)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextButton(
+                                  onPressed: _routePaused
+                                      ? null
+                                      : _pauseOrResume,
+                                  child: Text(
+                                    _userPaused ? 'Retomar' : 'Pausar',
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: TextButton(
+                                  onPressed: _userPaused || _routePaused
+                                      ? null
+                                      : _skipAttempt,
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'Pular tentativa',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              if (_drafts.isNotEmpty)
+                                Expanded(
+                                  child: TextButton(
+                                    onPressed:
+                                        _copySaving ||
+                                            _undoCopySaving ||
+                                            _routePaused ||
+                                            _userPaused ||
+                                            !_drafts.last.finishValid
+                                        ? null
+                                        : _sameCopy,
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      '+1 cópia igual',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        if (_copyNotice != null)
+                          Row(
+                            key: const ValueKey('copy-notice'),
+                            children: [
+                              Expanded(
+                                child: Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    _copyNoticeCount == 1
+                                        ? 'Uma cópia igual guardada.'
+                                        : '$_copyNoticeCount cópias guardadas.',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _undoCopySaving ? null : _undoCopy,
+                                child: const Text('Desfazer'),
+                              ),
+                            ],
+                          ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (widget.quick)
+                                  Text(
+                                    '${_drafts.length} leituras guardadas · $_unresolvedCount sem sugestão de edição',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleMedium,
+                                  ),
+                                if (_batchSet != null)
+                                  Text(
+                                    'Lote ${_batchSet!.toUpperCase()} · preferência pela básica, sem confirmar edição',
+                                  ),
+                                if (widget.quick && _drafts.isNotEmpty) ...[
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: ListTile(
+                                      isThreeLine: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: _drafts.last.photo == null
+                                          ? const Icon(Icons.style)
+                                          : Image.memory(
+                                              _drafts.last.photo!,
+                                              width: 40,
+                                              errorBuilder: (_, __, ___) =>
+                                                  const Icon(Icons.style),
+                                            ),
+                                      title: Text(
+                                        (_drafts.last.inferred &&
+                                                    _drafts.last.selected !=
+                                                        null
+                                                ? 'Sugestão: ${_drafts.last.selected!.displayName}'
+                                                : _drafts
+                                                      .last
+                                                      .selected
+                                                      ?.displayName) ??
+                                            _drafts.last.recognizedName ??
+                                            (_drafts.last.unresolved
+                                                ? 'Foto não resolvida'
+                                                : 'Impressão pendente'),
+                                        maxLines: 1,
+                                      ),
+                                      subtitle: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _drafts.last.selected == null
+                                                ? 'Edição não identificada — revisar'
+                                                : '${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
+                                          ),
+                                          if (_drafts.last.selected != null)
+                                            PrintChoiceBadge(
+                                              basis:
+                                                  _drafts.last.printChoiceBasis,
+                                              needsReview:
+                                                  _drafts.last.inferred ||
+                                                  _drafts.last.needsPrintCheck,
+                                            ),
+                                        ],
+                                      ),
+                                      onTap: _working
+                                          ? null
+                                          : () =>
+                                                _reviewSession(editLast: true),
+                                    ),
+                                  ),
+                                ],
+                                if (_pendingPhoto != null && widget.quick)
+                                  TextButton(
+                                    onPressed: _working || _userPaused
+                                        ? null
+                                        : _saveUnresolved,
+                                    child: const Text(
+                                      'Guardar foto para revisão',
+                                    ),
+                                  ),
+                                if (_error != null)
+                                  Text(_error!)
+                                else
+                                  Text(
+                                    _status,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                if (_error != null)
+                                  TextButton(
+                                    onPressed: _initialize,
+                                    child: const Text(
+                                      'Tentar câmera novamente',
+                                    ),
+                                  ),
+                                if (_working) const LinearProgressIndicator(),
+                                if (!widget.quick)
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 8),
+                                    child: Text(
+                                      'Carta em pé. Alinhe as bordas; nome e rodapé visíveis. Toque para focar.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Ajustes',
+                                    onPressed: _working || camera == null
+                                        ? null
+                                        : _settings,
+                                    icon: const Icon(Icons.tune),
+                                  ),
+                                  if (widget.quick) ...[
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                          ),
+                                        ),
+                                        onPressed: _working
+                                            ? null
+                                            : _reviewSession,
+                                        child: const Text(
+                                          'Revisar sessão',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Expanded(
+                                    child: FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                      ),
+                                      onPressed:
+                                          _working ||
+                                              _userPaused ||
+                                              camera == null
+                                          ? null
+                                          : _captureManually,
+                                      child: const Text(
+                                        'Capturar',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

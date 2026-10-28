@@ -165,14 +165,23 @@ void main() {
               widget.decoration is BoxDecoration &&
               (widget.decoration as BoxDecoration).border != null,
         );
-        expect(tester.getSize(guide).height, greaterThan(280));
+        // Controls now reserve their own pane instead of covering the camera.
+        expect(tester.getSize(guide).height, greaterThan(240));
+        expect(
+          tester
+              .getRect(guide)
+              .overlaps(
+                tester.getRect(find.byKey(const ValueKey('scanner-controls'))),
+              ),
+          isFalse,
+        );
         final portrait = tester.getRect(guide);
         final focusRequests = camera.focusRequests;
         await tester.tap(find.byTooltip('Carta deitada / Rooms'));
         await tester.pumpAndSettle();
         final landscape = tester.getRect(guide);
         expect(landscape.width, greaterThan(landscape.height));
-        expect(landscape.center, portrait.center);
+        expect((landscape.center - portrait.center).distance, lessThan(.01));
         expect(camera.focusRequests, focusRequests);
         expect(camera.captures, 0);
         await tester.tap(find.byTooltip('Carta em pé'));

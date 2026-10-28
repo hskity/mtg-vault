@@ -135,8 +135,10 @@ void main() {
           mode == 'known'
               ? 1
               : mode == 'rotated'
+              ? 5
+              : mode == 'japanese'
               ? 3
-              : 5,
+              : 6,
         );
         expect(released, true);
         if (mode == 'japanese') expect(calls.last['script'], 'japanese');

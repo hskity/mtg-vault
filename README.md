@@ -1,16 +1,16 @@
-# MTG Vault — Android 0.1.26
+# MTG Vault — Android 0.1.27
 
 Aplicativo Flutter para reconhecer, conferir e organizar impressões físicas de Magic: The Gathering. Código no repositório privado `skity/card-scan`.
 
 ## Estado atual
 
-**0.1.26+27:** listas de resultados/edições sob demanda, metadados reutilizados, recepção de rede limitada por tamanho, consultas tolerantes a falhas de cache, encerramento da API e proteção contra resultados antigos ao trocar coleção. Código e catálogos obsoletos removidos. [Revisão técnica, evidências e próximos passos](docs/REVISAO_CODIGO_026.md).
+**0.1.27+28:** controles separados do preview, aviso único de cópia com desfazer e confirmação sem bloquear captura pelo áudio. OCR chinês embarcado e preferência persistente de idioma; títulos CJK curtos e multilinha por alias exato. Diagnóstico da sessão de 19min analisado sem atribuir as falhas a um idioma sem evidência. [Correções, resultados e limites](docs/ENTREGA_027.md).
 
-274 testes Flutter, 15 testes Python e 8 testes Kotlin aprovados; análise estática limpa. Um corpus opt-in não executado. APKs ARM64 normal e diagnóstico compilados e validados com a assinatura original, versão 0.1.26/code2027. [Release 0.1.26](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.26) publicada e conferida com dois APKs, hashes e fontes da tag `73f996b72d`; [checagens dos APKs](docs/APK_026_CHECKS.txt). Diagnóstico 0.1.26 instalado por atualização no S22 em 22/10; versão 2027, assinatura e hash do APK instalado conferidos, sem limpeza de dados. Precisão, velocidade, memória e aquecimento no S22 exigem teste físico.
+280 testes Flutter na suíte completa e replay opt-in adicional aprovados, 15 Python e oito Kotlin; análise limpa. S22 executou 27 passagens OCR em dez referências oficiais. Lightning Bolt JP/ZHS resolveu por título; Cindervines JP/ZHS/ZHT ainda teve título corrompido. Isso não mede a precisão da câmera física nem confirma edição. Diagnóstico 0.1.27/code2028 instalado por atualização no S22, preservando a instalação e dados. APKs normal e diagnóstico ARM64 validados com assinatura original; [checagens e hashes](docs/APK_027_CHECKS.txt). [Release 0.1.27](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.27) destinada à validação física. Revisão geral anterior em [REVISAO_CODIGO_026.md](docs/REVISAO_CODIGO_026.md).
 
 ## Funcionalidades
 
-- Scanner contínuo com perfis Rápido, Equilibrado e Rigoroso, ML Kit Latin/japonês e índice multilíngue de nomes; cadastro em inglês.
+- Scanner contínuo com perfis Rápido, Equilibrado e Rigoroso, ML Kit latino/japonês/chinês e índice multilíngue de nomes; cadastro em inglês.
 - Resolução por identidade, rodapé e catálogos locais, com origem da escolha visível. Básica assumida, impressão única no catálogo e edição lida no rodapé são estados distintos.
 - Sessões recuperáveis, pausa, +1 cópia, revisão de edição/acabamento, pendências identificáveis e coleções SQLite nomeadas.
 - Biblioteca compacta atualizada explicitamente a partir do servidor, com assinatura e troca atômica. Imagens completas permanecem no servidor.

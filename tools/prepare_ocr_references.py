@@ -5,7 +5,7 @@ from pathlib import Path
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-manifest = ROOT / 'test/fixtures/ocr_reference_022.json'
+manifest = ROOT / 'test/fixtures/ocr_reference_027.json'
 output = ROOT / 'android/app/src/androidTest/assets/reference_022'
 output.mkdir(parents=True, exist_ok=True)
 for row in json.loads(manifest.read_text()):
@@ -19,4 +19,4 @@ for row in json.loads(manifest.read_text()):
         raise ValueError(f'Reference changed: {path.name}')
     path.write_bytes(data)
 (output / 'manifest.json').write_bytes(manifest.read_bytes())
-print('6 pinned public references ready')
+print(f'{len(json.loads(manifest.read_text()))} pinned public references ready')

@@ -1,0 +1,116 @@
+[
+  {
+    "file": "dsk91.jpg",
+    "name": "Defiled Crypt // Cadaver Lab",
+    "printed_name": "Defiled Crypt // Cadaver Lab",
+    "oracle_id": "f97de425-c7ab-4688-8606-159370d179ee",
+    "set": "dsk",
+    "number": "91",
+    "script": "latin",
+    "source": "https://cards.scryfall.io/normal/front/d/9/d94fb4da-0d3f-4d84-966b-914b84b23289.jpg?1783909484",
+    "sha256": "e4587db1c22496f048dbc91ad4273191c33ebe8ddd2895f14c6ba88f764fc496"
+  },
+  {
+    "file": "dft186.jpg",
+    "name": "Webstrike Elite",
+    "printed_name": "Webstrike Elite",
+    "oracle_id": "48a1d55e-0b71-4724-ab2a-6d2c87e86b5b",
+    "set": "dft",
+    "number": "186",
+    "script": "latin",
+    "source": "https://cards.scryfall.io/normal/front/0/6/064cc22d-d424-4bc9-b8f0-88b170fd6c28.jpg?1783907863",
+    "sha256": "f3bf8b3732fc89cb8f6948d3391ec15ecb1042726a02c4327e6f37672f623979"
+  },
+  {
+    "file": "dft472.jpg",
+    "name": "Webstrike Elite",
+    "printed_name": "Webstrike Elite",
+    "oracle_id": "48a1d55e-0b71-4724-ab2a-6d2c87e86b5b",
+    "set": "dft",
+    "number": "472",
+    "script": "latin",
+    "source": "https://cards.scryfall.io/normal/front/1/0/10c14636-3ff0-4fbf-9df1-1b6d3d52e29e.jpg?1783907777",
+    "sha256": "f948d07a9e066a277b9d00844333866549d0967e3d8626c2e9e3b778d21e6dd9"
+  },
+  {
+    "file": "dft345.jpg",
+    "name": "Webstrike Elite",
+    "printed_name": "Webstrike Elite",
+    "oracle_id": "48a1d55e-0b71-4724-ab2a-6d2c87e86b5b",
+    "set": "dft",
+    "number": "345",
+    "script": "latin",
+    "source": "https://cards.scryfall.io/normal/front/1/4/14e8e016-2b68-43d1-b25a-553bad97e431.jpg?1783907812",
+    "sha256": "671fdefbe3107ccb4c549b2b45d49fb1a4fad1cbc23cbb4dbb17e3655263e9b4"
+  },
+  {
+    "file": "dft544.jpg",
+    "name": "Webstrike Elite",
+    "printed_name": "Webstrike Elite",
+    "oracle_id": "48a1d55e-0b71-4724-ab2a-6d2c87e86b5b",
+    "set": "dft",
+    "number": "544",
+    "script": "latin",
+    "source": "https://cards.scryfall.io/normal/front/e/c/ecf3bcd2-fdc6-4490-858d-3334437a3148.jpg?1783907757",
+    "sha256": "6a4cd5dad48f3aea1867c2c383cf537666e9e541a01d2e4875d6d25bd30deed3"
+  },
+  {
+    "file": "rna161ja.jpg",
+    "name": "Cindervines",
+    "printed_name": "燃えがら蔦",
+    "oracle_id": "92d95e12-fa51-4360-88e4-9078ccc5d8d3",
+    "set": "rna",
+    "number": "161",
+    "script": "japanese",
+    "source": "https://cards.scryfall.io/normal/front/3/0/30575f84-7792-402b-a77f-b4a6d0ce7374.jpg?1782923837",
+    "sha256": "e0a6e2df03f554e42880aaa2d7d8b46e4eadc5d5c15d903da63a4c07da3b4374"
+  },
+  {
+    "file": "rna161zhs.jpg",
+    "name": "Cindervines",
+    "printed_name": "烬火藤蔓",
+    "oracle_id": "92d95e12-fa51-4360-88e4-9078ccc5d8d3",
+    "set": "rna",
+    "number": "161",
+    "script": "chinese",
+    "language": "zhs",
+    "source": "https://cards.scryfall.io/normal/front/3/f/3fc2f631-5dcf-4d48-8739-445ddc2abc9f.jpg?1782923838",
+    "sha256": "d3e796f5f75092b00a9b4134d6e7afa76deb6b8c4b16fa36889b760c55d348ea"
+  },
+  {
+    "file": "rna161zht.jpg",
+    "name": "Cindervines",
+    "printed_name": "燼火藤蔓",
+    "oracle_id": "92d95e12-fa51-4360-88e4-9078ccc5d8d3",
+    "set": "rna",
+    "number": "161",
+    "script": "chinese",
+    "language": "zht",
+    "source": "https://cards.scryfall.io/normal/front/f/d/fdc2817f-b997-4640-b409-4425bab0f306.jpg?1782923839",
+    "sha256": "6abb65a5aad30ca6c9374f21f023e373f7158f2cadffc79e38b26dd7af6b35dc"
+  },
+  {
+    "file": "m11149zhs.jpg",
+    "name": "Lightning Bolt",
+    "printed_name": "闪电击",
+    "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+    "set": "m11",
+    "number": "149",
+    "script": "chinese",
+    "language": "zhs",
+    "source": "https://cards.scryfall.io/normal/front/0/f/0f24cc00-cf33-4e33-822e-9e922e6c9b8b.jpg?1782996207",
+    "sha256": "73963e119f2f89c72ae169faf948a394b9f150733b79bfa04312f5828f462ab7"
+  },
+  {
+    "file": "m11149ja.jpg",
+    "name": "Lightning Bolt",
+    "printed_name": "稲妻",
+    "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+    "set": "m11",
+    "number": "149",
+    "script": "japanese",
+    "language": "ja",
+    "source": "https://cards.scryfall.io/normal/front/c/f/cf228d39-fba3-44bd-9bd9-b9a2fc526dcd.jpg?1782996206",
+    "sha256": "f353e1db4ca18654697f0c7f1d438fb86f8cf394fc78a9b3dea91ea0d5b44249"
+  }
+]

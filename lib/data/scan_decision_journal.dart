@@ -46,6 +46,7 @@ class ScanDecisionJournal {
     int? elapsedMs,
     String? draftId,
     String? preferredSet,
+    String? ocrLanguage,
     CardPrint? manualChoice,
   }) {
     if ((_pending[cache] ?? 0) >= 8) return Future.value();
@@ -55,6 +56,8 @@ class ScanDecisionJournal {
         : CardEvidence.fromReading(reading, assumeEnglish: true);
     final row = <String, Object?>{
       'at_utc': DateTime.now().toUtc().toIso8601String(),
+      'app_version': '0.1.27',
+      'ocr_language': ocrLanguage,
       'session': _clip(session, 96),
       'attempt': attempt,
       'draft_id': draftId,
@@ -112,7 +115,7 @@ class ScanDecisionJournal {
     await _tails[cache];
     return const JsonEncoder.withIndent('  ').convert({
       'format': 1,
-      'app_version': '0.1.26',
+      'app_version': '0.1.27',
       'max_records': maxRecords,
       'notice':
           'Metadados locais das últimas tentativas; sem fotos. '

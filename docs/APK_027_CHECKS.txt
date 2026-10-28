@@ -1,0 +1,27 @@
+Versão0.1.27/code2028; ARM64; min24/target36; mesma assinatura original; plugins e construtores ML Kit conferidos; Hani/Jpan/Latn embarcados; sem chaves; índice024 idêntico.
+[
+  {
+    "apk": "MTG_Vault_0.1.27_arm64.apk",
+    "bytes": 39271593,
+    "sha256": "18b54043edb9f8d0807a8ca0d520046ed242ef3c5c3641c6bf5befda5dc11976",
+    "version": "0.1.27",
+    "version_code": 2028,
+    "abi": "arm64-v8a",
+    "original_signature": true,
+    "diagnostic": false,
+    "asset_024_identical": true
+  },
+  {
+    "apk": "MTG_Vault_0.1.27_diagnostico_arm64.apk",
+    "bytes": 39271593,
+    "sha256": "cf2576ffa693af52af5cbdc8ad703d06258c1fc352b1ab7ce01f05308c1f1983",
+    "version": "0.1.27",
+    "version_code": 2028,
+    "abi": "arm64-v8a",
+    "original_signature": true,
+    "diagnostic": true,
+    "asset_024_identical": true
+  }
+]
+18b54043edb9f8d0807a8ca0d520046ed242ef3c5c3641c6bf5befda5dc11976  MTG_Vault_0.1.27_arm64.apk
+cf2576ffa693af52af5cbdc8ad703d06258c1fc352b1ab7ce01f05308c1f1983  MTG_Vault_0.1.27_diagnostico_arm64.apk

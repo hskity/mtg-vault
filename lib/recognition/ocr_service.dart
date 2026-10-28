@@ -11,6 +11,7 @@ import 'evidence.dart';
 import 'ocr_preprocessing.dart';
 import 'scan_telemetry.dart';
 import 'memory_capture.dart';
+import 'ocr_language.dart';
 
 class OcrLine {
   const OcrLine(this.text, this.top, this.left);
@@ -73,10 +74,10 @@ bool needsEditionFooter(
       input['selectiveFooter'] == true && name != null;
 }
 
-bool _hasJapaneseHeader(OcrReading reading) => reading.lines.any(
+bool _hasCjkHeader(OcrReading reading) => reading.lines.any(
   (l) =>
       l.top < .18 &&
-      RegExp(r'[\u3040-\u30ff\u4e00-\u9fff]{5,}').hasMatch(l.text),
+      RegExp(r'[\u3040-\u30ff\u3400-\u9fff]{2,}').hasMatch(l.text),
 );
 
 Map<String, Object> prepareOcrTitle(Map<String, Object> input) {
@@ -201,7 +202,7 @@ Map<String, Object> prepareOcrInput(Map<String, Object> input) {
 }
 
 class OcrService {
-  TextRecognizer? _recognizer, _japaneseRecognizer;
+  TextRecognizer? _recognizer, _japaneseRecognizer, _chineseRecognizer;
   Completer<void>? _active;
   bool _closed = false;
   bool get supportsMemoryFrames => !kIsWeb && Platform.isAndroid;
@@ -229,6 +230,8 @@ class OcrService {
     _recognizer = null;
     await _japaneseRecognizer?.close();
     _japaneseRecognizer = null;
+    await _chineseRecognizer?.close();
+    _chineseRecognizer = null;
   }
 
   Future<OcrReading> _readMemory(Map<String, Object> input) async {
@@ -247,7 +250,9 @@ class OcrService {
       ..remove('trace')
       ..remove('onPrepared')
       ..remove('selectName')
-      ..remove('singlePrintForName');
+      ..remove('singlePrintForName')
+      ..remove('ocrLanguage')
+      ..remove('sidewaysTitle');
     final details = await memoryBridge.prepare(request);
     final handle = details['handle'] as int;
     try {
@@ -264,6 +269,8 @@ class OcrService {
           ? const MemoryReadPlan()
           : await hook(quality, thumb);
       checkDeadline();
+      final language =
+          input['ocrLanguage'] as OcrLanguage? ?? OcrLanguage.automatic;
       var selectedRotation = 0;
       Future<OcrReading> region(
         String region, {
@@ -309,7 +316,10 @@ class OcrService {
         );
       }
 
-      var reading = await region(plan.titleNames.isEmpty ? 'full' : 'title');
+      var reading = await region(
+        plan.titleNames.isEmpty ? 'full' : 'title',
+        script: language.script,
+      );
       final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
       final agrees =
           evidence.name != null &&
@@ -318,15 +328,13 @@ class OcrService {
           );
       if (plan.titleNames.isNotEmpty && !agrees) {
         trace?.mark('targeted_title_fallback');
-        reading = await region('full');
+        reading = await region('full', script: language.script);
       }
       if (input['selectName'] != null && reading.nameHint == null) {
-        for (final option in [
-          (0, 'latin'),
-          (90, 'latin'),
-          (270, 'latin'),
-          (0, 'japanese'),
-        ]) {
+        for (final option in ocrRetryPasses(
+          language,
+          sideways: input['sidewaysTitle'] == true,
+        )) {
           checkDeadline();
           trace?.mark('adaptive_ocr_start', {
             'rotation': option.$1,
@@ -334,18 +342,23 @@ class OcrService {
           });
           try {
             final retry = await region(
-              option == (0, 'latin') ? 'title' : 'full',
+              option.$1 == 0 ? 'title' : 'full',
               rotation: option.$1,
               script: option.$2,
             );
             trace?.mark('adaptive_ocr_done', {
               'matched': retry.nameHint != null,
             });
-            if (retry.nameHint != null ||
-                option.$2 == 'japanese' && _hasJapaneseHeader(retry)) {
+            if (retry.nameHint != null) {
               reading = retry;
               selectedRotation = option.$1;
               break;
+            }
+            if (reading.nameHint == null &&
+                !_hasCjkHeader(reading) &&
+                _hasCjkHeader(retry)) {
+              reading = retry;
+              selectedRotation = option.$1;
             }
           } catch (_) {
             checkDeadline();
@@ -398,7 +411,9 @@ class OcrService {
     final workerInput = Map<String, Object>.of(photoInput)
       ..remove('trace')
       ..remove('selectName')
-      ..remove('singlePrintForName');
+      ..remove('singlePrintForName')
+      ..remove('ocrLanguage')
+      ..remove('sidewaysTitle');
     final details = await compute(prepareOcrInput, workerInput);
     trace?.mark('prepare_done', {
       'width': details['width'],
@@ -407,9 +422,20 @@ class OcrService {
     final crop = details['bytes'] as Uint8List;
     final cropMs = timing.elapsedMilliseconds;
     final folder = await Directory.systemTemp.createTemp('mtg_ocr_');
+    final language =
+        photoInput['ocrLanguage'] as OcrLanguage? ?? OcrLanguage.automatic;
     final recognizer = _recognizer ??= TextRecognizer(
       script: TextRecognitionScript.latin,
     );
+    TextRecognizer forScript(String script) => switch (script) {
+      'japanese' => _japaneseRecognizer ??= TextRecognizer(
+        script: TextRecognitionScript.japanese,
+      ),
+      'chinese' => _chineseRecognizer ??= TextRecognizer(
+        script: TextRecognitionScript.chinese,
+      ),
+      _ => recognizer,
+    };
     var footerUsed = false;
     try {
       final file = File('${folder.path}/card.jpg');
@@ -417,9 +443,9 @@ class OcrService {
       await file.writeAsBytes(crop);
       trace?.mark('ocr_file_write_done');
       trace?.mark('native_ocr_start');
-      final result = await recognizer.processImage(
-        InputImage.fromFilePath(file.path),
-      );
+      final result = await forScript(
+        language.script,
+      ).processImage(InputImage.fromFilePath(file.path));
       trace?.mark('native_ocr_done');
       final firstMs = timing.elapsedMilliseconds;
       var lines =
@@ -438,12 +464,10 @@ class OcrService {
       var selected = _selectReadingName(OcrReading(text, lines), photoInput);
       var workingCrop = crop;
       if (photoInput['selectName'] != null && selected.nameHint == null) {
-        for (final option in [
-          (0, 'latin'),
-          (90, 'latin'),
-          (270, 'latin'),
-          (0, 'japanese'),
-        ]) {
+        for (final option in ocrRetryPasses(
+          language,
+          sideways: photoInput['sidewaysTitle'] == true,
+        )) {
           if (_closed ||
               (photoInput['deadlineUtcMs'] != null &&
                   DateTime.now().millisecondsSinceEpoch >=
@@ -454,7 +478,7 @@ class OcrService {
             'script': option.$2,
           });
           try {
-            final rotated = option == (0, 'latin')
+            final rotated = option.$1 == 0
                 ? await compute(prepareOcrTitle, {'bytes': crop})
                 : option.$1 == 0
                 ? details
@@ -464,11 +488,7 @@ class OcrService {
                   });
             final retryFile = File('${folder.path}/retry.jpg');
             await retryFile.writeAsBytes(rotated['bytes'] as Uint8List);
-            final retryRecognizer = option.$2 == 'latin'
-                ? recognizer
-                : _japaneseRecognizer ??= TextRecognizer(
-                    script: TextRecognitionScript.japanese,
-                  );
+            final retryRecognizer = forScript(option.$2);
             final retry = await retryRecognizer.processImage(
               InputImage.fromFilePath(retryFile.path),
             );
@@ -494,14 +514,14 @@ class OcrService {
               'matched': candidate.nameHint != null,
             });
             if (candidate.nameHint != null ||
-                option.$2 == 'japanese' && _hasJapaneseHeader(candidate)) {
+                !_hasCjkHeader(selected) && _hasCjkHeader(candidate)) {
               selected = candidate;
               lines = retryLines;
               text = retry.text;
-              workingCrop = option == (0, 'latin')
+              workingCrop = option.$1 == 0
                   ? crop
                   : rotated['bytes'] as Uint8List;
-              break;
+              if (candidate.nameHint != null) break;
             }
           } catch (_) {
             trace?.mark('adaptive_ocr_failed');

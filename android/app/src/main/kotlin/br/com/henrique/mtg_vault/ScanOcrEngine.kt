@@ -9,15 +9,17 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import kotlin.math.*
 
 /** Called serially by ScanImageProcessor; only temporary views are recycled here. */
 internal class ScanOcrEngine {
     private val latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var japanese: TextRecognizer? = null
+    private var chinese: TextRecognizer? = null
     fun recognize(source: Bitmap, region: String, rotation: Int = 0, script: String = "latin"): Map<String, Any> {
         require(rotation in listOf(0,90,180,270))
-        require(script in listOf("latin","japanese"))
+        require(script in listOf("latin","japanese","chinese"))
         val spec=ScanOcrGeometry.region(source.width,source.height,rotation,region)
         val oriented=if(rotation==0) source else Bitmap.createBitmap(source,0,0,source.width,source.height,
             Matrix().apply { postRotate(rotation.toFloat()) },true)
@@ -26,7 +28,11 @@ internal class ScanOcrEngine {
         try {
             crop=if(region=="full") oriented else Bitmap.createBitmap(oriented,0,spec.y,spec.width,spec.height)
             enlarged=if(region in listOf("footer","title") && crop.width<1400) Bitmap.createScaledBitmap(crop,min(1400,crop.width*2),max(1,spec.height*min(1400,crop.width*2)/crop.width),true) else crop
-            val recognizer=if(script=="latin") latin else japanese ?: TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()).also { japanese=it }
+            val recognizer=when(script) {
+                "japanese" -> japanese ?: TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()).also { japanese=it }
+                "chinese" -> chinese ?: TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()).also { chinese=it }
+                else -> latin
+            }
             val started=SystemClock.elapsedRealtimeNanos()
             val text=Tasks.await(recognizer.process(InputImage.fromBitmap(enlarged,0)))
             val lines=text.textBlocks.flatMap { it.lines }.map { line ->
@@ -42,5 +48,5 @@ internal class ScanOcrEngine {
             if(oriented!==source) oriented.recycle()
         }
     }
-    fun close() { latin.close(); japanese?.close(); japanese=null }
+    fun close() { latin.close(); japanese?.close(); japanese=null; chinese?.close(); chinese=null }
 }

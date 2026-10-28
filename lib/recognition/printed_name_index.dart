@@ -192,6 +192,19 @@ class PrintedNameIndex {
         candidates.add('${clean(first.text)} ${clean(second.text)}');
       }
     }
+    final cjk = RegExp(r'^[\u3040-\u30ff\u3400-\u9fff\s・ー]+$');
+    final joined = <String>[];
+    for (final line in lines.take(4)) {
+      if (!cjk.hasMatch(line.text.trim())) break;
+      joined.add(line.text.trim());
+    }
+    // Longest complete title first, so a short indexed prefix cannot win.
+    if (joined.length >= 2) {
+      for (var end = joined.length; end >= 2; end--) {
+        candidates.insert(0, joined.take(end).join());
+      }
+      candidates.insert(0, joined.join());
+    }
     for (final line in lines.take(3)) {
       if (RegExp(r'[\u3400-\u9fff]').hasMatch(line.text))
         candidates.add(clean(line.text));

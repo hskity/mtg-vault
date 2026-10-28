@@ -467,6 +467,11 @@ void main() {
         expect(find.text('PRÓXIMO'), findsNothing);
         expect(beeps, 20);
         baseline = 20;
+        // Dismiss the deliberately generated error notices before tapping the footer.
+        ScaffoldMessenger.of(
+          tester.element(find.text('Capturar')),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
         // The same physical identity must be readable after an explicit reset.
         await capture();
         expect(store.drafts.length, 1);
