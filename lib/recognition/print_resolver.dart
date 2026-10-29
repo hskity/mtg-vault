@@ -573,7 +573,13 @@ class PrintResolver {
         ? null
         : printedNames?.lookup(evidence.name!);
     if (printed != null &&
-        (canonicalName(printed.englishName) != canonicalName(evidence.name!) ||
+        (((profile == ScanProfile.balanced || profile == ScanProfile.fast) &&
+                (evidence.setCode == null ||
+                    evidence.number == null ||
+                    evidence.conflicting ||
+                    evidence.numberCorrected)) ||
+            canonicalName(printed.englishName) !=
+                canonicalName(evidence.name!) ||
             canonicalName(originalName ?? '') !=
                 canonicalName(evidence.name!))) {
       final translated = await _resolvePrintedIdentity(

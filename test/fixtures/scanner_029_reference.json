@@ -1,0 +1,12 @@
+{
+  "source": "https://api.scryfall.com/cards/mh1/86/pt",
+  "image_url": "https://cards.scryfall.io/normal/front/3/2/32e1a404-d18d-46ac-aa3a-916ce53d33f1.jpg?1782919749",
+  "image_sha256": "556a8f4609bf11084117c74fc41fe45df8d198493c155f09808eec52b1b869ac",
+  "image_bytes": 81031,
+  "name": "Defile",
+  "printed_name": "Macular",
+  "oracle_id": "49dddec0-d958-4810-8c6e-225fc8118c8f",
+  "set": "mh1",
+  "collector_number": "86",
+  "notice": "Official public PT reference for layout only. Demo inventory EN is an explicit default, not inferred physical language."
+}

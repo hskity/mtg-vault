@@ -27,6 +27,8 @@ class ScanDraft {
     this.selected,
     this.language = 'und',
     this.recognizedName,
+    this.printedTitle,
+    this.languageSource = 'default_en',
     this.printChoiceBasis,
     this.foil = false,
     this.etched = false,
@@ -40,7 +42,8 @@ class ScanDraft {
   final DateTime date;
   final List<String> identity;
   final Uint8List? photo;
-  final String? recognizedName;
+  final String? recognizedName, printedTitle;
+  String languageSource;
   bool inferred, needsPrintCheck;
   String? printChoiceBasis;
   CardPrint? selected;
@@ -60,6 +63,8 @@ class ScanDraft {
     condition: condition,
     photo: photo,
     recognizedName: recognizedName,
+    printedTitle: printedTitle,
+    languageSource: languageSource,
     printChoiceBasis: printChoiceBasis,
     inferred: inferred,
     needsPrintCheck: needsPrintCheck,
@@ -102,6 +107,8 @@ class ScanDraft {
       'identity': identity,
       'language': language,
       'recognized_name': recognizedName,
+      'printed_title': printedTitle,
+      'language_source': languageSource,
       'print_choice_basis': printChoiceBasis,
       'foil': foil,
       'etched': etched,
@@ -124,6 +131,8 @@ class ScanDraft {
       identity: (data['identity'] as List).cast<String>(),
       language: data['language'] as String,
       recognizedName: data['recognized_name'] as String?,
+      printedTitle: data['printed_title'] as String?,
+      languageSource: data['language_source'] as String? ?? 'legacy',
       printChoiceBasis: data['print_choice_basis'] as String?,
       foil: data['foil'] as bool,
       etched: data['etched'] as bool,

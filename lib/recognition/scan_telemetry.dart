@@ -33,7 +33,7 @@ class ScanAttemptTrace {
     required this.nowUs,
     this.entryEstimateUs,
     this.entryKind,
-    this.sink = ScanTelemetry.output,
+    this.sink = _defaultTraceSink,
   });
   final String session, profile, captureMode;
   final int cycle, attempt, startUs;
@@ -76,4 +76,8 @@ class ScanAttemptTrace {
     _ended = true;
     mark('attempt_end', {'outcome': outcome, 'draft_kept': kept});
   }
+}
+
+void _defaultTraceSink(Map<String, Object?> row) {
+  if (ScanTelemetry.enabled) ScanTelemetry.output(row);
 }

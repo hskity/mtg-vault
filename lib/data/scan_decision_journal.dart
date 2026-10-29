@@ -44,6 +44,8 @@ class ScanDecisionJournal {
     OcrReading? reading,
     Recognition? result,
     int? elapsedMs,
+    Map<String, Object?>? performance,
+    Future<Map<String, Object?>>? performanceReady,
     String? draftId,
     String? preferredSet,
     String? ocrLanguage,
@@ -56,7 +58,7 @@ class ScanDecisionJournal {
         : CardEvidence.fromReading(reading, assumeEnglish: true);
     final row = <String, Object?>{
       'at_utc': DateTime.now().toUtc().toIso8601String(),
-      'app_version': '0.1.28',
+      'app_version': '0.1.29',
       'ocr_language': ocrLanguage,
       'session': _clip(session, 96),
       'attempt': attempt,
@@ -65,6 +67,7 @@ class ScanDecisionJournal {
       'profile': profile,
       'outcome': outcome,
       'elapsed_ms': elapsedMs,
+      if (performance != null) 'performance': performance,
       'printed_title': [
         for (final l in reading?.lines ?? <OcrLine>[])
           if (l.top < .42) _clip(l.text, 128),
@@ -91,14 +94,24 @@ class ScanDecisionJournal {
     final task = (_tails[cache] ?? Future.value())
         .then((_) async {
           try {
+            if (performanceReady != null)
+              row['performance'] = await performanceReady;
             final rows = await _read();
             rows.add(row);
             if (rows.length > maxRecords)
               rows.removeRange(0, rows.length - maxRecords);
+            final encoded = rows.map(jsonEncode).toList();
+            var length =
+                2 +
+                encoded.fold<int>(0, (n, row) => n + row.length) +
+                (encoded.isEmpty ? 0 : encoded.length - 1);
+            while (encoded.isNotEmpty && length > 480 * 1024) {
+              length -= encoded.removeAt(0).length + (encoded.isEmpty ? 0 : 1);
+            }
             await cache.writeCache(
               key,
               CacheEntry(
-                jsonEncode(rows),
+                '[${encoded.join(',')}]',
                 DateTime.now().add(const Duration(days: 30)),
               ),
             );
@@ -115,7 +128,7 @@ class ScanDecisionJournal {
     await _tails[cache];
     return const JsonEncoder.withIndent('  ').convert({
       'format': 1,
-      'app_version': '0.1.28',
+      'app_version': '0.1.29',
       'max_records': maxRecords,
       'notice':
           'Metadados locais das últimas tentativas; sem fotos. '

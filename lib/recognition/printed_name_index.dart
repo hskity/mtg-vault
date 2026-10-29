@@ -228,6 +228,27 @@ class PrintedNameIndex {
     return null;
   }
 
+  /// Display only an exact official alias for the accepted identity; never infer physical language.
+  String? printedTitleFor(OcrReading reading, String englishName) {
+    final lines = reading.lines
+        .where((l) => l.top < .24)
+        .take(6)
+        .map((l) => l.text.trim())
+        .toList();
+    final candidates = <String>[
+      for (var n = lines.length.clamp(0, 4); n >= 2; n--) ...[
+        lines.take(n).join(' '),
+        lines.take(n).join(),
+      ],
+      ...lines,
+    ];
+    for (final title in candidates) {
+      if (lookup(title)?.englishName == englishName && title != englishName)
+        return title;
+    }
+    return null;
+  }
+
   /// Inventory identity is EN as soon as a printed title is known, independent
   /// of whether the edition can be fetched. Keep raw OCR/photo for diagnosis.
   OcrReading englishReading(OcrReading reading) {

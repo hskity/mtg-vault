@@ -1,0 +1,99 @@
+{
+  "label": "0.1.29: uma tentativa controlada",
+  "environment": "Linux Flutter UI; mocked OCR/API; lookup and save held deliberately; no phone timing",
+  "attempts": 1,
+  "percentile": "p50 median; p95 nearest rank",
+  "outcomes": {
+    "draft_kept": {
+      "n": 1,
+      "metrics": {
+        "frame_delay_ms.first_result": {
+          "n": 1,
+          "p50_ms": 50.337,
+          "p95_ms": 50.337
+        },
+        "frame_delay_ms.saved_result": {
+          "n": 1,
+          "p50_ms": 18.59,
+          "p95_ms": 18.59
+        },
+        "milestones_ms.acquire": {
+          "n": 1,
+          "p50_ms": 2.557,
+          "p95_ms": 2.557
+        },
+        "milestones_ms.candidates": {
+          "n": 1,
+          "p50_ms": 218.416,
+          "p95_ms": 218.416
+        },
+        "milestones_ms.capture_ready": {
+          "n": 1,
+          "p50_ms": 448.101,
+          "p95_ms": 448.101
+        },
+        "milestones_ms.finished": {
+          "n": 1,
+          "p50_ms": 450.197,
+          "p95_ms": 450.197
+        },
+        "milestones_ms.first_result": {
+          "n": 1,
+          "p50_ms": 4.381,
+          "p95_ms": 4.381
+        },
+        "milestones_ms.first_result_frame": {
+          "n": 1,
+          "p50_ms": 54.718,
+          "p95_ms": 54.718
+        },
+        "milestones_ms.saved": {
+          "n": 1,
+          "p50_ms": 428.936,
+          "p95_ms": 428.936
+        },
+        "milestones_ms.saved_result_frame": {
+          "n": 1,
+          "p50_ms": 447.526,
+          "p95_ms": 447.526
+        },
+        "phases_ms.candidate_prepare": {
+          "n": 1,
+          "p50_ms": 0.022,
+          "p95_ms": 0.022
+        },
+        "phases_ms.capture_photo": {
+          "n": 1,
+          "p50_ms": 0.353,
+          "p95_ms": 0.353
+        },
+        "phases_ms.lookup": {
+          "n": 1,
+          "p50_ms": 213.932,
+          "p95_ms": 213.932
+        },
+        "phases_ms.ocr_total": {
+          "n": 1,
+          "p50_ms": 1.357,
+          "p95_ms": 1.357
+        },
+        "phases_ms.persistence": {
+          "n": 1,
+          "p50_ms": 207.498,
+          "p95_ms": 207.498
+        },
+        "phases_ms.photo_read": {
+          "n": 1,
+          "p50_ms": 0.071,
+          "p95_ms": 0.071
+        },
+        "phases_ms.resume": {
+          "n": 1,
+          "p50_ms": 0.116,
+          "p95_ms": 0.116
+        }
+      }
+    }
+  },
+  "limits": "Missing phases stay missing. Duplicate/failure/cancelled attempts are separate from saved reads. No physical accuracy, throughput or competitor comparison is inferred."
+}

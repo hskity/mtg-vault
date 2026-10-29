@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../domain/card_print.dart';
 import 'api_cache.dart';
 import 'bounded_response.dart';
+import '../core/scan_performance.dart';
 
 class ScryfallException implements Exception {
   const ScryfallException(this.message);
@@ -224,11 +225,15 @@ class ScryfallClient {
       final key = uri.toString();
       final hot = _recent[key];
       if (hot != null && hot.expiresAt.isAfter(DateTime.now())) {
+        ScanPerformance.current?.count('api_memory_hits');
         debugPrint('MTG_API ${uri.path} cache=memory queue_wait=0ms');
         return _decode(hot, false);
       }
       final existing = _sharedReads[key];
-      if (existing != null) return existing;
+      if (existing != null) {
+        ScanPerformance.current?.count('api_shared_reads');
+        return existing;
+      }
       final read = _cachedOrQueued(uri).whenComplete(() {
         _sharedReads.remove(key);
       });
@@ -260,11 +265,15 @@ class ScryfallClient {
         debugPrint('MTG_API cache_read_failed type=${error.runtimeType}');
       }
     }
+    ScanPerformance.current?.add('api_cache', cacheTiming.elapsedMicroseconds);
     checkCurrent();
     if (hot == null && stored != null) _remember(key, stored);
     if (!refresh &&
         stored != null &&
         stored.expiresAt.isAfter(DateTime.now())) {
+      ScanPerformance.current?.count(
+        hot == null ? 'api_disk_hits' : 'api_memory_hits',
+      );
       debugPrint(
         'MTG_API ${uri.path} cache=${hot == null ? "disk" : "memory"} duration=${cacheTiming.elapsedMilliseconds}ms queue_wait=0ms',
       );
@@ -277,6 +286,7 @@ class ScryfallClient {
     final done = Completer<void>();
     _tail = done.future;
     await previous;
+    ScanPerformance.current?.add('api_queue', queueTiming.elapsedMicroseconds);
     try {
       debugPrint(
         'MTG_API ${uri.path} queue_wait=${queueTiming.elapsedMilliseconds}ms queued=$_queued',
@@ -331,7 +341,14 @@ class ScryfallClient {
     final last = _lastRequest;
     if (last != null) {
       final wait = requestInterval - DateTime.now().difference(last);
-      if (wait > Duration.zero) await Future<void>.delayed(wait);
+      if (wait > Duration.zero) {
+        final rateTiming = Stopwatch()..start();
+        await Future<void>.delayed(wait);
+        ScanPerformance.current?.add(
+          'api_rate_wait',
+          rateTiming.elapsedMicroseconds,
+        );
+      }
     }
     if (current != null && !current()) {
       throw const ScryfallException('Download cancelado.');
@@ -339,6 +356,8 @@ class ScryfallClient {
     _checkOpen();
     _lastRequest = DateTime.now();
     http.Response response;
+    final transportTiming = Stopwatch()..start();
+    ScanPerformance.current?.count('api_requests');
     try {
       final abort = Completer<void>();
       final timer = Timer(requestTimeout, () => abort.complete());
@@ -362,6 +381,10 @@ class ScryfallClient {
       } finally {
         if (!abort.isCompleted) abort.complete();
         timer.cancel();
+        ScanPerformance.current?.add(
+          'api_network',
+          transportTiming.elapsedMicroseconds,
+        );
       }
     } on Exception {
       if (stored != null) return _decode(stored, true);

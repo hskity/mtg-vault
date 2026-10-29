@@ -478,20 +478,28 @@ class OcrService {
             'script': option.$2,
           });
           try {
+            trace?.mark('title_prepare_start');
             final rotated = option.$1 == 0
                 ? await compute(prepareOcrTitle, {'bytes': crop})
-                : option.$1 == 0
-                ? details
                 : await compute(rotateOcrImage, {
                     'bytes': crop,
                     'rotation': option.$1,
                   });
+            trace?.mark('title_prepare_done');
             final retryFile = File('${folder.path}/retry.jpg');
             await retryFile.writeAsBytes(rotated['bytes'] as Uint8List);
             final retryRecognizer = forScript(option.$2);
+            trace?.mark('native_ocr_start', {
+              'script': option.$2,
+              'rotation': option.$1,
+            });
             final retry = await retryRecognizer.processImage(
               InputImage.fromFilePath(retryFile.path),
             );
+            trace?.mark('native_ocr_done', {
+              'script': option.$2,
+              'rotation': option.$1,
+            });
             final retryLines =
                 retry.blocks
                     .expand((b) => b.lines)

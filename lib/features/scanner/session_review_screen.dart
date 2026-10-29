@@ -189,6 +189,7 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
           draft.candidates.add(card);
         draft.etched = false;
         draft.language = card.language;
+        draft.languageSource = 'manual';
         draft.inferred = false;
         draft.needsPrintCheck = false;
       });
@@ -373,7 +374,10 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
       return;
     }
     for (final d in changes) {
-      if (language != null) d.language = language!;
+      if (language != null) {
+        d.language = language!;
+        d.languageSource = 'manual';
+      }
       if (condition != null) d.condition = condition!;
       if (finish != null) {
         d.foil = finish != CardFinish.nonfoil;
@@ -510,6 +514,7 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
           ..inferred = false
           ..needsPrintCheck = false
           ..language = 'en'
+          ..languageSource = 'default_en'
           ..printChoiceBasis = result.standardAssumed
               ? 'standard_assumed'
               : result.uniquePrintVerified

@@ -1,0 +1,27 @@
+ARM64; versão0.1.29/code2030; min24/target36; assinatura original conferida; plugins e construtores ML Kit no DEX; catálogo024 idêntico; sem chaves/dados pessoais; integridade ZIP conferida. Logs MTG_TRACE somente no diagnóstico.
+[
+  {
+    "apk": "MTG_Vault_0.1.29_arm64.apk",
+    "bytes": 39271841,
+    "sha256": "37181feafeaf5db08d861dbcd5b271ac070f3dc96738c82425739fba7afd7d82",
+    "version": "0.1.29",
+    "version_code": 2030,
+    "abi": "arm64-v8a",
+    "original_signature": true,
+    "diagnostic": false,
+    "asset_024_identical": true
+  },
+  {
+    "apk": "MTG_Vault_0.1.29_diagnostico_arm64.apk",
+    "bytes": 39271841,
+    "sha256": "b87b3440144c6f5b1bfb0a4fb56c702c7c74098511e587d23fd9c7885b336e17",
+    "version": "0.1.29",
+    "version_code": 2030,
+    "abi": "arm64-v8a",
+    "original_signature": true,
+    "diagnostic": true,
+    "asset_024_identical": true
+  }
+]
+37181feafeaf5db08d861dbcd5b271ac070f3dc96738c82425739fba7afd7d82  MTG_Vault_0.1.29_arm64.apk
+b87b3440144c6f5b1bfb0a4fb56c702c7c74098511e587d23fd9c7885b336e17  MTG_Vault_0.1.29_diagnostico_arm64.apk

@@ -1,12 +1,12 @@
-# MTG Vault — Android 0.1.28
+# MTG Vault — Android 0.1.29
 
 Aplicativo Flutter para reconhecer, conferir e organizar impressões físicas de Magic: The Gathering. Código no repositório privado `skity/card-scan`.
 
 ## Estado atual
 
-**0.1.28+29:** painel fixo grande substituído por controles compactos e botão Menu. Detalhes abrem/recolhem sem redimensionar o enquadramento; cópia/desfazer e OCR027 preservados. [Comparação antes/depois, medidas e limites](docs/ENTREGA_028.md).
+**0.1.29+30:** resultado progressivo com miniatura, identidade/título lido, edição a conferir, quantidade e ações rápidas de idioma/acabamento/variante. Lista do lote separada, câmera ampla e menu recolhível. Identidade oficial não ambígua aparece enquanto a edição é consultada; quantidade e cópia desse resultado somente após salvar. Áudio não bloqueia captura. EN de cadastro não é apresentado como idioma físico detectado.
 
-282 testes Flutter na suíte completa aprovados; análise limpa. Após refinamento final, dois testes de layout e19regressões passaram novamente. APKs ARM64 normal e diagnóstico, code2029 e assinatura original, [verificados](docs/APK_028_CHECKS.txt). [Release0.1.28](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.28) publicada e conferida, para validação. S22 ausente do USB nesta correção: instalação028 e conferência física pendentes; última instalação comprovada027. As medidas/imagens publicadas são reprodução de layout, não câmera física. [Diagnóstico e resultados de OCR027](docs/ENTREGA_027.md); [revisão geral026](docs/REVISAO_CODIGO_026.md).
+[Comparação visual, medições e limites](docs/ENTREGA_029.md). 289 testes Flutter, 19 Python e análise limpa; regressões finais e replays visuais/comparativo aprovados. Métricas exportáveis por fase e primeiro quadro, com falhas/duplicatas separadas. Replay controlado reduziu duas consultas lógicas para uma num caso específico, sem prometer ganho físico geral. APKs ARM64 normal/diagnóstico0.1.29/code2030 com assinatura original e [hashes conferidos](docs/APK_029_CHECKS.txt). [Release029](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.29) para validação. S22 ausente do USB: instalação e lote físico pendentes; última instalação comprovada027. Nenhuma taxa de acerto/velocidade inferida dos prints concorrentes. [Entrega028](docs/ENTREGA_028.md), [OCR027](docs/ENTREGA_027.md) e [revisão026](docs/REVISAO_CODIGO_026.md) preservados.
 
 ## Funcionalidades
 

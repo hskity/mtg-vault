@@ -1,4 +1,6 @@
 import 'scan_diagnostic_export.dart';
+import 'scanner_result_card.dart';
+import '../../core/scan_performance.dart';
 import '../../recognition/batch_print_preference.dart';
 import 'print_choice_badge.dart';
 import '../../data/scan_decision_journal.dart';
@@ -81,7 +83,18 @@ class _ScannerScreenState extends State<ScannerScreen>
   CameraController? _camera;
   late final _ocr = widget.ocr ?? OcrService();
   bool _copySaving = false;
-  bool get _working => _busy || _copySaving;
+  bool _metadataSaving = false;
+  String? _actionNotice;
+  Timer? _actionNoticeTimer;
+  void _showActionNotice(String message) {
+    _actionNoticeTimer?.cancel();
+    setState(() => _actionNotice = message);
+    _actionNoticeTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _actionNotice = null);
+    });
+  }
+
+  bool get _working => _busy || _copySaving || _metadataSaving;
   bool _busy = false, _torch = false, _routePaused = false, _foreground = true;
   bool _userPaused = false, _focusRequested = false;
   bool _focusing = false;
@@ -97,6 +110,35 @@ class _ScannerScreenState extends State<ScannerScreen>
   Timer? _copyNoticeTimer;
   int _copyNoticeCount = 0;
   bool _undoCopySaving = false;
+  String? _liveIdentity, _livePrintedTitle;
+  Uint8List? _livePhoto;
+  ScanDraft? _savingResult;
+  int? _resultAttempt;
+  bool get _unsavedResult => _liveIdentity != null || _savingResult != null;
+  void _clearLiveResult() {
+    _liveIdentity = _livePrintedTitle = null;
+    _livePhoto = null;
+    _savingResult = null;
+  }
+
+  void _discardLiveResult() {
+    _clearLiveResult();
+    _resultAttempt = null;
+  }
+
+  void _resultFrame(
+    ScanPerformance? performance,
+    int attempt, {
+    bool saved = false,
+  }) {
+    if (performance == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _routePaused || _resultAttempt != attempt) return;
+      performance.point('first_result_frame');
+      if (saved) performance.point('saved_result_frame');
+    });
+  }
+
   Uint8List? _pendingPhoto;
   String? _pendingRecognizedName;
   bool _visualExperiment = false;
@@ -250,6 +292,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     bool manual = false,
     bool Function()? stillCurrent,
     ScanAttemptTrace? trace,
+    ScanPerformance? performance,
   }) async {
     final candidates = recognition.candidates.map((c) => c.card).toList();
     if (candidates.isEmpty) return null;
@@ -278,11 +321,13 @@ class _ScannerScreenState extends State<ScannerScreen>
     }
     final stageTiming = Stopwatch()..start();
     final date = DateTime.now();
-    final thumb = reading?.photo == null
+    final thumb = reading == null
         ? null
-        : reading!.thumbnail ??
+        : reading.thumbnail ??
               _pendingPhoto ??
-              await compute(sessionThumbnail, reading.photo!);
+              (reading.photo == null
+                  ? null
+                  : await compute(sessionThumbnail, reading.photo!));
     if (!mounted || (stillCurrent != null && !stillCurrent())) return null;
     final thumbnailMs = stageTiming.elapsedMilliseconds;
     final draft = ScanDraft(
@@ -292,6 +337,10 @@ class _ScannerScreenState extends State<ScannerScreen>
       identity: identity,
       selected: selected,
       language: manual ? candidates.first.language : 'en',
+      printedTitle: reading == null || selected == null
+          ? null
+          : _printedNames?.printedTitleFor(reading, selected.name),
+      languageSource: manual ? 'manual' : 'default_en',
       printChoiceBasis: manual
           ? 'manual'
           : recognition.standardAssumed
@@ -316,6 +365,9 @@ class _ScannerScreenState extends State<ScannerScreen>
     );
     if (stillCurrent != null && !stillCurrent()) return null;
     final writeTiming = Stopwatch()..start();
+    if (performance != null) setState(() => _savingResult = draft);
+    performance?.point('first_result');
+    if (performance != null) _resultFrame(performance, _resultAttempt!);
     trace?.mark('persist_start', {'candidate_count': candidates.length});
     await widget.store.saveScanDraft(draft);
     trace?.draftId = draft.id;
@@ -355,6 +407,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     if (!mounted) return null;
     setState(() {
       _drafts.add(draft);
+      _clearLiveResult();
       if (draft.unresolved) _unresolvedCount++;
       _sessionPhotoBytes += draft.photo?.length ?? 0;
       _sessionCandidates += draft.candidates.length;
@@ -362,6 +415,8 @@ class _ScannerScreenState extends State<ScannerScreen>
           ? 'Leitura guardada; impressão pendente de revisão.'
           : '${selected!.displayName} lida. Próxima carta!';
     });
+    if (performance != null)
+      _resultFrame(performance, _resultAttempt!, saved: true);
     _pendingPhoto = null;
     _feedbackPending = true; // Emitido depois de retomar a câmera.
     _traceFeedback = trace;
@@ -416,6 +471,8 @@ class _ScannerScreenState extends State<ScannerScreen>
 
   Future<void> _sameCopy() async {
     if (_copySaving ||
+        _metadataSaving ||
+        _unsavedResult ||
         _undoCopySaving ||
         _routePaused ||
         !_foreground ||
@@ -435,6 +492,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         session == _sessionId &&
         attempt == _attemptId;
     final clone = source.duplicate('${DateTime.now().microsecondsSinceEpoch}');
+    _discardLiveResult();
     setState(() => _copySaving = true);
     try {
       await widget.store.saveScanDraft(clone);
@@ -517,8 +575,11 @@ class _ScannerScreenState extends State<ScannerScreen>
         _traceEvent('feedback_requested', {
           'draft_id': _drafts.isEmpty ? null : _drafts.last.id,
         });
-      await ScanFeedback.accepted();
-      trace?.mark('feedback_command_done');
+      unawaited(
+        ScanFeedback.accepted().then(
+          (_) => trace?.mark('feedback_command_done'),
+        ),
+      );
       if (_guideEntry != null)
         debugPrint(
           'MTG_SCAN guide_estimate_to_feedback=${(_clock.elapsed - _guideEntry!).inMilliseconds}ms',
@@ -555,6 +616,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       ++_attemptId;
       _clearCopyNotice();
       _clearTraceWaiting('session_reset');
+      _discardLiveResult();
       _pendingPhoto = null;
       _feedbackPending = false;
       setState(() => _busy = true);
@@ -600,6 +662,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   void _pauseOrResume() {
     _traceEvent(_userPaused ? 'user_resume' : 'user_pause');
     _clearTraceWaiting('user_pause_or_resume');
+    _discardLiveResult();
     if (_userPaused) {
       setState(() {
         _userPaused = false;
@@ -621,6 +684,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   void _skipAttempt() {
     _traceEvent('user_skip');
     _clearTraceWaiting('user_skip');
+    _discardLiveResult();
     ++_attemptId;
     _pendingPhoto = null;
     _feedbackPending = false;
@@ -1052,6 +1116,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         debugPrint('Falha ao encerrar OCR: $error');
       }),
     );
+    _actionNoticeTimer?.cancel();
     super.dispose();
   }
 
@@ -1092,20 +1157,29 @@ class _ScannerScreenState extends State<ScannerScreen>
       _traceNextCapture?.mark('next_capture_manual');
       _traceNextCapture = null;
     }
-    final trace = ScanTelemetry.enabled
-        ? ScanAttemptTrace(
-            session: _traceSession,
-            cycle: session,
-            attempt: attempt,
-            profile: _profile.name,
-            captureMode: _quality.mode.name,
-            startUs: _clock.elapsedMicroseconds,
-            nowUs: () => _clock.elapsedMicroseconds,
-            entryEstimateUs: _traceGuideEstimate?.inMicroseconds,
-            entryKind: _traceEntryKind,
-          )
-        : null;
-    trace?.mark('capture_start', {
+    final scanClock =
+        _clock; // A completed API zone must not retain this screen.
+    final performance = ScanPerformance(
+      startUs: scanClock.elapsedMicroseconds,
+      nowUs: () => scanClock.elapsedMicroseconds,
+    );
+    _resultAttempt = attempt;
+    final trace = ScanAttemptTrace(
+      session: _traceSession,
+      cycle: session,
+      attempt: attempt,
+      profile: _profile.name,
+      captureMode: _quality.mode.name,
+      startUs: performance.startUs,
+      nowUs: () => scanClock.elapsedMicroseconds,
+      entryEstimateUs: _traceGuideEstimate?.inMicroseconds,
+      entryKind: _traceEntryKind,
+      sink: (row) {
+        performance.event(row);
+        if (ScanTelemetry.enabled) ScanTelemetry.output(row);
+      },
+    );
+    trace.mark('capture_start', {
       'policy': 'initial_and_manual_only',
       'ocr_language': _ocrLanguage.name,
     });
@@ -1139,6 +1213,7 @@ class _ScannerScreenState extends State<ScannerScreen>
     var localVisual = <CardPrint>[];
     setState(() {
       _busy = true;
+      _clearLiveResult();
       if (!memory) _monitoring = false;
       _nextPrompt = false;
       _status = 'Capturando imagem…';
@@ -1154,23 +1229,23 @@ class _ScannerScreenState extends State<ScannerScreen>
     try {
       Future<OcrReading> readPhoto() async {
         if (camera.value.isStreamingImages) {
-          trace?.mark('stream_stop_start');
+          trace.mark('stream_stop_start');
           await camera.stopImageStream().timeout(const Duration(seconds: 8));
           _monitoring = false;
-          trace?.mark('stream_stop_done');
+          trace.mark('stream_stop_done');
         }
         if (!current()) throw const ResolutionSuperseded();
-        trace?.mark('photo_start');
+        trace.mark('photo_start');
         final capture = await camera.takePicture().timeout(
           const Duration(seconds: 8),
         );
-        trace?.mark('photo_done');
+        trace.mark('photo_done');
         original = File(capture.path);
         if (!current()) throw const ResolutionSuperseded();
-        trace?.mark('photo_read_start');
+        trace.mark('photo_read_start');
         final bytes = await original!.readAsBytes();
-        trace?.mark('photo_read_done', {'bytes': bytes.length});
-        trace?.mark('ocr_start', {'capture_source': 'photo'});
+        trace.mark('photo_read_done', {'bytes': bytes.length});
+        trace.mark('ocr_start', {'capture_source': 'photo'});
         return _ocr
             .read({
               'bytes': bytes,
@@ -1189,7 +1264,7 @@ class _ScannerScreenState extends State<ScannerScreen>
               if (_printedNames != null)
                 'selectName': _printedNames!.selectTitle,
               'maxOcrWidth': _profile.maxOcrWidth,
-              if (trace != null) 'trace': trace,
+              'trace': trace,
               'deadlineUtcMs': DateTime.now()
                   .add(const Duration(seconds: 10))
                   .millisecondsSinceEpoch,
@@ -1200,7 +1275,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       OcrReading reading;
       if (memory) {
         try {
-          trace?.mark('ocr_start', {'capture_source': 'stream'});
+          trace.mark('ocr_start', {'capture_source': 'stream'});
           reading = await _ocr
               .read(
                 frame.input({
@@ -1219,20 +1294,20 @@ class _ScannerScreenState extends State<ScannerScreen>
                   if (_printedNames != null)
                     'selectName': _printedNames!.selectTitle,
                   'maxOcrWidth': _profile.maxOcrWidth,
-                  if (trace != null) 'trace': trace,
+                  'trace': trace,
                   'deadlineUtcMs': DateTime.now()
                       .add(const Duration(seconds: 10))
                       .millisecondsSinceEpoch,
                   'onPrepared': (FrameSample quality, Uint8List thumb) async {
                     if (!current()) throw const ResolutionSuperseded();
-                    trace?.mark('local_visual_start', {
+                    trace.mark('local_visual_start', {
                       'catalog_version': _catalog.version,
                     });
                     final match = _catalogEnabled
                         ? _catalog.match(quality)
                         : const CatalogVisualMatch([], 255);
                     localVisual = match.cards;
-                    trace?.mark('local_visual_done', {
+                    trace.mark('local_visual_done', {
                       'count': localVisual.length,
                       'distance': match.distance,
                     });
@@ -1258,7 +1333,7 @@ class _ScannerScreenState extends State<ScannerScreen>
               .timeout(const Duration(seconds: 10));
           usedMemory = true;
           if (reading.text.trim().isEmpty) {
-            trace?.mark('memory_photo_fallback', {'reason': 'empty_text'});
+            trace.mark('memory_photo_fallback', {'reason': 'empty_text'});
             usedMemory = false;
             reading = await readPhoto();
           }
@@ -1266,7 +1341,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           rethrow;
         } catch (error) {
           if (!current()) return;
-          trace?.mark('memory_photo_fallback', {
+          trace.mark('memory_photo_fallback', {
             'reason': error.runtimeType.toString(),
           });
           _memoryFaulted = true;
@@ -1277,7 +1352,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         reading = await readPhoto();
       }
       mark('ocr');
-      trace?.mark('ocr_done');
+      trace.mark('ocr_done');
       if (!current()) return;
       reading = _printedNames?.englishReading(reading) ?? reading;
       decisionReading = reading;
@@ -1295,12 +1370,12 @@ class _ScannerScreenState extends State<ScannerScreen>
           _quality.mode == CaptureMode.precision &&
           reading.quality?.problem != null) {
         decisionOutcome = 'quality_rejected';
-        trace?.outcome = 'quality_rejected';
+        trace.outcome = 'quality_rejected';
         setState(() => _status = reading.quality!.problem!);
         return;
       }
       if (reading.text.trim().isEmpty) {
-        trace?.outcome = 'empty_ocr';
+        trace.outcome = 'empty_ocr';
         if (widget.quick) {
           setState(() => _unresolved('Aguardando carta legível…'));
         } else {
@@ -1316,7 +1391,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       final evidence = CardEvidence.fromReading(reading, assumeEnglish: true);
       _pendingRecognizedName = evidence.name;
       if (evidence.name != null)
-        trace?.mark('name_hint', {
+        trace.mark('name_hint', {
           'name': evidence.name!.substring(
             0,
             math.min(256, evidence.name!.length),
@@ -1332,16 +1407,31 @@ class _ScannerScreenState extends State<ScannerScreen>
           evidence.name != null &&
           canonicalName(evidence.name!) == canonicalName(lastPrint.name)) {
         decisionOutcome = 'duplicate_rejected';
-        trace?.outcome = 'duplicate_rejected';
+        trace.outcome = 'duplicate_rejected';
         setState(
           () => _status =
               'Já lida. Troque a carta; para uma cópia igual, toque em +1 cópia igual.',
         );
         return;
       }
+      final knownIdentity = evidence.name == null
+          ? null
+          : _printedNames?.lookup(evidence.name!);
+      if (knownIdentity != null) {
+        setState(() {
+          _liveIdentity = knownIdentity.englishName;
+          _livePrintedTitle = _printedNames?.printedTitleFor(
+            reading,
+            knownIdentity.englishName,
+          );
+          _livePhoto = _pendingPhoto;
+        });
+        performance.point('first_result');
+        _resultFrame(performance, attempt);
+      }
       setState(() => _status = 'Buscando a impressão…');
       final resolutionTiming = Stopwatch()..start();
-      trace?.mark('visual_start');
+      trace.mark('visual_start');
       if (localVisual.isEmpty && _catalogEnabled && reading.quality != null)
         localVisual = _catalog.match(reading.quality!).cards;
       final legacyCandidates =
@@ -1349,28 +1439,29 @@ class _ScannerScreenState extends State<ScannerScreen>
           ? await _visual.shortlist(reading.photo!)
           : <CardPrint>[];
       if (!current()) return;
-      trace?.mark('visual_done');
-      trace?.mark('lookup_start');
-      var recognition =
-          await PrintResolver(widget.api, printedNames: _printedNames)
-              .resolve(
-                reading,
-                deferVisualComparison: widget.quick,
-                stillCurrent: () =>
-                    current() && resolutionTiming.elapsed < _profile.deadline,
-                profile: _profile,
-                library: _library,
-                catalog: _catalogEnabled ? _catalog : null,
-                visualCandidates: [...localVisual, ...legacyCandidates],
-              )
-              .timeout(_profile.deadline);
+      trace.mark('visual_done');
+      trace.mark('lookup_start');
+      var recognition = await performance.observe(
+        () => PrintResolver(widget.api, printedNames: _printedNames)
+            .resolve(
+              reading,
+              deferVisualComparison: widget.quick,
+              stillCurrent: () =>
+                  current() && resolutionTiming.elapsed < _profile.deadline,
+              profile: _profile,
+              library: _library,
+              catalog: _catalogEnabled ? _catalog : null,
+              visualCandidates: [...localVisual, ...legacyCandidates],
+            )
+            .timeout(_profile.deadline),
+      );
       recognition = preferBatchSet(recognition, evidence, _batchSet);
       decisionResult = recognition;
       decisionOutcome = recognition.candidates.isEmpty
           ? 'not_found'
           : 'resolved';
       mark('scryfall');
-      trace?.mark('candidates_ready', {
+      trace.mark('candidates_ready', {
         'count': recognition.candidates.length,
         'suggested_print_id': recognition.suggestedPrint?.id,
         'exact_evidence': recognition.exactEvidence,
@@ -1389,7 +1480,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       if (!mounted || !current()) return;
       if (widget.quick) {
         if (recognition.candidates.isEmpty) {
-          trace?.outcome = 'not_found';
+          trace.outcome = 'not_found';
           if (usedMemory) _photoFallback = true;
           setState(
             () => _unresolved(
@@ -1405,6 +1496,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           reading: reading,
           stillCurrent: current,
           trace: trace,
+          performance: performance,
         );
         decisionDraftId = staged?.id;
         decisionOutcome = staged != null
@@ -1443,7 +1535,7 @@ class _ScannerScreenState extends State<ScannerScreen>
           },
         ),
       );
-      trace?.outcome = saved == null
+      trace.outcome = saved == null
           ? 'manual_review_cancelled'
           : 'manual_saved';
       if (mounted && saved != null) {
@@ -1455,8 +1547,8 @@ class _ScannerScreenState extends State<ScannerScreen>
     } catch (error) {
       if (current()) {
         decisionOutcome = 'error';
-        trace?.outcome = 'error';
-        trace?.mark('error', {'type': error.runtimeType.toString()});
+        trace.outcome = 'error';
+        trace.mark('error', {'type': error.runtimeType.toString()});
       }
       if (current()) {
         // A failed native OCR may not return its crop. Retain only a reduced
@@ -1494,41 +1586,59 @@ class _ScannerScreenState extends State<ScannerScreen>
       } catch (_) {
         // Limpeza de arquivo temporário não impede liberar os controles.
       }
+      if (mounted && attempt == _attemptId) {
+        setState(_clearLiveResult);
+        if (decisionDraftId == null) _resultAttempt = null;
+      }
       if (!widget.quick) _setRoutePaused(false);
       if (mounted && _foreground && generation == _generation) {
         await _startMonitoring(trace: trace);
         if (current()) _traceNextCapture = trace;
       }
       if (mounted && session == _sessionId) setState(() => _busy = false);
+      performance.point('capture_ready');
       if (mounted && _foreground && generation == _generation) {
         if (_focusRequested) {
           _focusRequested = false;
           await _focusGuide();
         }
-        await _notifyReady();
+        unawaited(_notifyReady());
       }
+      final journalOutcome = decisionDraftId != null
+          ? 'draft_kept'
+          : !current()
+          ? 'cancelled_or_superseded'
+          : trace.outcome == 'in_progress'
+          ? decisionOutcome
+          : trace.outcome;
+      final attemptElapsedMs = timing.elapsedMilliseconds;
+      final performanceReady = () async {
+        if (mounted && widget.quick) {
+          try {
+            await WidgetsBinding.instance.endOfFrame.timeout(
+              const Duration(milliseconds: 250),
+            );
+          } catch (_) {}
+        }
+        return performance.snapshot();
+      }();
       unawaited(
         ScanDecisionJournal(widget.store).append(
           session: _traceSession,
           attempt: attempt,
           profile: _profile.name,
-          outcome: decisionDraftId != null
-              ? 'draft_kept'
-              : !current()
-              ? 'cancelled_or_superseded'
-              : trace?.outcome == 'in_progress'
-              ? decisionOutcome
-              : trace?.outcome ?? decisionOutcome,
+          outcome: journalOutcome,
           reading: decisionReading,
           result: decisionResult,
-          elapsedMs: timing.elapsedMilliseconds,
+          elapsedMs: attemptElapsedMs,
+          performanceReady: performanceReady,
           draftId: decisionDraftId,
           preferredSet: _batchSet,
           ocrLanguage: _ocrLanguage.name,
         ),
       );
       mark('finished');
-      if (trace != null) {
+      {
         if (!trace.kept && !current())
           trace.outcome = 'cancelled_or_superseded';
         trace.finish();
@@ -1996,29 +2106,103 @@ class _ScannerScreenState extends State<ScannerScreen>
                   ),
                 ),
               ),
-            if (widget.quick && _nextPrompt && camera != null)
-              Positioned(
-                top: _guide!.bottom + 4,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      color: Colors.black87,
-                      child: const Text(
-                        'PRÓXIMO',
-                        semanticsLabel: 'Carta lida. Próxima carta',
-                        style: TextStyle(
-                          color: Colors.greenAccent,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
+            Positioned(
+              top: 0,
+              left: 12,
+              right: 12,
+              height: 24,
+              child: IgnorePointer(
+                child: Row(
+                  children: [
+                    Icon(Icons.circle, size: 8, color: _signalColor),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _actionNotice ??
+                            _error ??
+                            (_userPaused
+                                ? 'Pausado'
+                                : _working
+                                ? 'Lendo carta…'
+                                : _qualityError ?? _quality.state.message),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white,
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
+            ),
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: 48,
+              child: Row(
+                key: const ValueKey('scanner-capture-actions'),
+                children: [
+                  if (widget.quick)
+                    SizedBox(
+                      width: 72,
+                      child: TextButton(
+                        onPressed: _routePaused ? null : _pauseOrResume,
+                        child: Text(
+                          _userPaused ? 'Retomar' : 'Pausar',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  if (widget.quick)
+                    Expanded(
+                      child: TextButton(
+                        onPressed: _userPaused || _routePaused
+                            ? null
+                            : _skipAttempt,
+                        child: const Text(
+                          'Pular tentativa',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: _pendingPhoto != null && !_working && widget.quick
+                        ? TextButton(
+                            onPressed: _userPaused ? null : _saveUnresolved,
+                            child: const Text(
+                              'Guardar foto para revisão',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          )
+                        : FilledButton(
+                            onPressed: _working || _userPaused || camera == null
+                                ? null
+                                : _captureManually,
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            child: const Text(
+                              'Capturar',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ),
+            ),
           ],
         ),
       );
@@ -2153,13 +2337,168 @@ class _ScannerScreenState extends State<ScannerScreen>
     }
   }
 
+  int _quantityFor(ScanDraft? draft) {
+    if (draft == null) return 0;
+    if (draft.selected == null)
+      return _drafts.any((d) => d.id == draft.id) ? 1 : 0;
+    return _drafts
+        .where(
+          (d) =>
+              d.selected?.id == draft.selected?.id &&
+              d.language == draft.language &&
+              d.finish == draft.finish,
+        )
+        .length;
+  }
+
+  Future<void> _editLastMetadata({required bool language}) async {
+    if (_working ||
+        _routePaused ||
+        _unsavedResult ||
+        _drafts.isEmpty ||
+        _drafts.last.selected == null)
+      return;
+    final source = _drafts.last, session = _sessionId;
+    _setRoutePaused(true);
+    try {
+      final choice = await showModalBottomSheet<Object>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheet) => SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    language
+                        ? 'Idioma do cadastro · última leitura'
+                        : 'Acabamento · última leitura',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                if (language)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      'EN é o padrão do cadastro. O texto lido não confirma o idioma físico. Ao alterar, conferimos a mesma edição e número nesse idioma.',
+                    ),
+                  ),
+                if (language)
+                  for (final code in [
+                    'en',
+                    'pt',
+                    'es',
+                    'fr',
+                    'de',
+                    'it',
+                    'ja',
+                    'ko',
+                    'zhs',
+                    'zht',
+                    'ru',
+                  ])
+                    ListTile(
+                      title: Text(languageLabel(code)),
+                      selected: source.language == code,
+                      onTap: () => Navigator.pop(sheet, code),
+                    ),
+                if (!language)
+                  for (final finish in CardFinish.values)
+                    ListTile(
+                      title: Text(finishLabel(finish)),
+                      enabled: source.selected!.finishes.contains(finish.name),
+                      selected: source.finish == finish,
+                      onTap: () => Navigator.pop(sheet, finish),
+                    ),
+                TextButton(
+                  onPressed: () => Navigator.pop(sheet),
+                  child: const Text('Cancelar'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (choice == null || !mounted || session != _sessionId) return;
+      setState(() => _metadataSaving = true);
+      final changed = ScanDraft.fromRow(source.toRow());
+      if (choice is String) {
+        final selected = source.selected!;
+        final result = choice == selected.language
+            ? ScryfallResult(selected)
+            : await widget.api.exactPrint(
+                selected.setCode,
+                selected.collectorNumber,
+                choice,
+              );
+        final card = result.value;
+        if (result.stale ||
+            card == null ||
+            !card.isPaper ||
+            card.oracleId != selected.oracleId ||
+            card.setCode != selected.setCode ||
+            card.collectorNumber != selected.collectorNumber ||
+            card.language != choice ||
+            !card.finishes.contains(source.finish.name)) {
+          throw StateError(
+            'Idioma ou acabamento indisponível nesta impressão. A leitura foi mantida.',
+          );
+        }
+        changed.selected = card;
+        changed.language = choice;
+        changed.languageSource = 'manual';
+        if (!changed.candidates.any((c) => c.id == card.id))
+          changed.candidates.add(card);
+        changed.identity.removeWhere((key) => key.startsWith('print:'));
+        changed.identity.add('print:${card.id}');
+      } else if (choice is CardFinish) {
+        if (!source.selected!.finishes.contains(choice.name)) return;
+        changed.foil = choice != CardFinish.nonfoil;
+        changed.etched = choice == CardFinish.etched;
+      }
+      if (!mounted || session != _sessionId) return;
+      await widget.store.saveScanDraft(changed);
+      if (!mounted || session != _sessionId) return;
+      final index = _drafts.indexWhere((d) => d.id == source.id);
+      if (index < 0) return;
+      setState(() {
+        _drafts[index] = changed;
+        _measureSession();
+        _status = 'Última leitura atualizada.';
+      });
+      _showActionNotice('Última leitura atualizada.');
+    } catch (error) {
+      if (mounted)
+        _showActionNotice('Não foi possível alterar; a leitura foi mantida.');
+    } finally {
+      _setRoutePaused(false);
+      if (mounted) setState(() => _metadataSaving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final camera = _camera;
+    final saved = _drafts.isEmpty ? null : _drafts.last;
+    final visible = _savingResult ?? (_liveIdentity == null ? saved : null);
+    final canEdit =
+        !_working &&
+        !_routePaused &&
+        !_unsavedResult &&
+        saved?.selected != null;
     final compactButton = TextButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      minimumSize: const Size(48, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      minimumSize: const Size(40, 48),
     );
+    final languageHelp = switch (saved?.languageSource) {
+      'manual' =>
+        'Idioma do cadastro escolhido por você; não detectado automaticamente',
+      'default_en' ||
+      null => 'EN é o padrão do cadastro; idioma físico não verificado',
+      _ =>
+        'Idioma cadastrado em registro anterior; origem e idioma físico não verificados',
+    };
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
@@ -2173,13 +2512,22 @@ class _ScannerScreenState extends State<ScannerScreen>
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.arrow_back),
                   ),
-                  Expanded(
+                  const Expanded(
                     child: Text(
-                      widget.quick ? 'Scanner Rápido' : 'Escanear carta',
+                      'Scanner',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (widget.quick)
+                    IconButton(
+                      tooltip: 'Revisar sessão',
+                      onPressed: _working ? null : _reviewSession,
+                      icon: Badge(
+                        label: Text('${_drafts.length}'),
+                        child: const Icon(Icons.view_list_outlined),
+                      ),
+                    ),
                   IconButton(
                     tooltip: _landscapeGuide
                         ? 'Carta em pé'
@@ -2206,54 +2554,6 @@ class _ScannerScreenState extends State<ScannerScreen>
                 ],
               ),
             ),
-            // One stable status slot: feedback never moves the camera or its ROI.
-            SizedBox(
-              height: 48,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: _copyNotice != null
-                    ? Row(
-                        key: const ValueKey('copy-notice'),
-                        children: [
-                          Expanded(
-                            child: Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                _copyNoticeCount == 1
-                                    ? 'Uma cópia igual guardada.'
-                                    : '$_copyNoticeCount cópias guardadas.',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: _undoCopySaving ? null : _undoCopy,
-                            child: const Text('Desfazer'),
-                          ),
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          Icon(Icons.circle, size: 12, color: _signalColor),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              _error ??
-                                  (_userPaused
-                                      ? 'Pausado'
-                                      : _working
-                                      ? 'Lendo carta…'
-                                      : _qualityError ??
-                                            _quality.state.message),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-            ),
             Expanded(
               child: SizedBox(
                 key: const ValueKey('scanner-preview'),
@@ -2263,167 +2563,138 @@ class _ScannerScreenState extends State<ScannerScreen>
             ),
             SizedBox(
               key: const ValueKey('scanner-controls'),
-              height: widget.quick ? 96 : 48,
-              child: ColoredBox(
-                color: Colors.black87,
-                child: Column(
-                  children: [
-                    if (widget.quick)
-                      SizedBox(
-                        height: 48,
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 72,
-                              child: TextButton(
-                                style: compactButton,
-                                onPressed: _routePaused ? null : _pauseOrResume,
-                                child: Text(
-                                  _userPaused ? 'Retomar' : 'Pausar',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 92,
-                              child: TextButton(
-                                style: compactButton,
-                                onPressed: _userPaused || _routePaused
-                                    ? null
-                                    : _skipAttempt,
-                                child: const Text(
-                                  'Pular tentativa',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: _pendingPhoto != null
-                                  ? TextButton(
-                                      style: compactButton,
-                                      onPressed: _working || _userPaused
-                                          ? null
-                                          : _saveUnresolved,
-                                      child: const Text(
-                                        'Guardar foto para revisão',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    )
-                                  : InkWell(
-                                      onTap: _working || _drafts.isEmpty
-                                          ? null
-                                          : () =>
-                                                _reviewSession(editLast: true),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              _drafts.isEmpty
-                                                  ? 'Nenhuma leitura'
-                                                  : '${_drafts.length} · $_lastCardLabel',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                            if (_drafts.isNotEmpty)
-                                              Text(
-                                                _drafts.last.selected == null
-                                                    ? 'Revisar edição'
-                                                    : '${_drafts.last.inferred || _drafts.last.needsPrintCheck || _drafts.last.printChoiceBasis == 'standard_assumed' ? 'Revisar · ' : ''}${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    SizedBox(
-                      height: 48,
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 72,
-                            child: Tooltip(
-                              message: 'Mais controles',
-                              child: TextButton(
-                                style: compactButton,
-                                onPressed: _copySaving || _undoCopySaving
-                                    ? null
-                                    : _moreControls,
-                                child: const Text(
-                                  'Menu',
-                                  maxLines: 1,
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (widget.quick && _drafts.isNotEmpty)
-                            Expanded(
-                              child: TextButton(
-                                style: compactButton,
-                                onPressed:
-                                    _copySaving ||
-                                        _undoCopySaving ||
-                                        _routePaused ||
-                                        _userPaused ||
-                                        !_drafts.last.finishValid
-                                    ? null
-                                    : _sameCopy,
-                                child: const Text(
-                                  '+1 cópia igual',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: FilledButton(
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                  ),
-                                ),
-                                onPressed:
-                                    _working || _userPaused || camera == null
-                                    ? null
-                                    : _captureManually,
-                                child: const Text(
-                                  'Capturar',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+              height: 112,
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: 64,
+                    child: ScannerResultCard(
+                      draft: visible,
+                      identity: _liveIdentity,
+                      printedTitle: _livePrintedTitle,
+                      photo: _livePhoto,
+                      pending: _unsavedResult,
+                      saving: _savingResult != null,
+                      quantity: _quantityFor(visible),
+                      nextPrompt: _nextPrompt,
+                      onDetails: canEdit
+                          ? () => _reviewSession(editLast: true)
+                          : null,
+                      copyNotice: _copyNotice == null ? null : 'Desfazer',
+                      onUndo: _undoCopySaving ? null : _undoCopy,
+                      copyCount: _copyNoticeCount,
                     ),
-                  ],
-                ),
+                  ),
+                  SizedBox(
+                    height: 48,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 54,
+                          child: Tooltip(
+                            message: 'Mais controles',
+                            child: TextButton(
+                              style: compactButton,
+                              onPressed:
+                                  _copySaving ||
+                                      _metadataSaving ||
+                                      _undoCopySaving
+                                  ? null
+                                  : _moreControls,
+                              child: const Text(
+                                'Menu',
+                                maxLines: 1,
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Tooltip(
+                            message: languageHelp,
+                            child: TextButton(
+                              key: const ValueKey('scanner-language'),
+                              style: compactButton,
+                              onPressed: canEdit
+                                  ? () => _editLastMetadata(language: true)
+                                  : null,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    '${(saved?.language ?? 'en').toUpperCase()}${saved?.languageSource == 'manual' ? '' : '*'}',
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      height: 1.1,
+                                    ),
+                                  ),
+                                  const Text(
+                                    'cadastro',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 8, height: 1.1),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: TextButton(
+                            key: const ValueKey('scanner-finish'),
+                            style: compactButton,
+                            onPressed: canEdit
+                                ? () => _editLastMetadata(language: false)
+                                : null,
+                            child: Text(
+                              saved == null ||
+                                      saved.finish == CardFinish.nonfoil
+                                  ? 'Normal'
+                                  : saved.finish == CardFinish.etched
+                                  ? 'Etched'
+                                  : 'Foil',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Edição / variante da última leitura',
+                          onPressed: canEdit
+                              ? () => _reviewSession(editLast: true)
+                              : null,
+                          icon: const Icon(Icons.style_outlined),
+                        ),
+                        if (widget.quick && saved != null)
+                          Expanded(
+                            flex: 2,
+                            child: TextButton(
+                              style: compactButton,
+                              onPressed:
+                                  _copySaving ||
+                                      _metadataSaving ||
+                                      _unsavedResult ||
+                                      _undoCopySaving ||
+                                      _routePaused ||
+                                      _userPaused ||
+                                      !saved.finishValid
+                                  ? null
+                                  : _sameCopy,
+                              child: const Text(
+                                '+1 cópia igual',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

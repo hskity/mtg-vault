@@ -1,0 +1,194 @@
+{
+  "label": "S22 0.1.26: trecho final recuperado",
+  "environment": "physical phone; partial retained trace; no physical ground truth",
+  "attempts": 38,
+  "percentile": "p50 median; p95 nearest rank",
+  "outcomes": {
+    "cancelled_or_superseded": {
+      "n": 1,
+      "metrics": {
+        "milestones_ms.acquire": {
+          "n": 1,
+          "p50_ms": 0.502,
+          "p95_ms": 0.502
+        },
+        "milestones_ms.finished": {
+          "n": 1,
+          "p50_ms": 962.033,
+          "p95_ms": 962.033
+        },
+        "phases_ms.native_ocr": {
+          "n": 1,
+          "p50_ms": 675.492,
+          "p95_ms": 675.492
+        },
+        "phases_ms.preprocess": {
+          "n": 1,
+          "p50_ms": 193.331,
+          "p95_ms": 193.331
+        },
+        "phases_ms.resume": {
+          "n": 1,
+          "p50_ms": 0.04,
+          "p95_ms": 0.04
+        }
+      }
+    },
+    "draft_kept": {
+      "n": 17,
+      "metrics": {
+        "milestones_ms.acquire": {
+          "n": 17,
+          "p50_ms": 0.089,
+          "p95_ms": 0.38
+        },
+        "milestones_ms.candidates": {
+          "n": 17,
+          "p50_ms": 2088.541,
+          "p95_ms": 3120.005
+        },
+        "milestones_ms.finished": {
+          "n": 17,
+          "p50_ms": 2233.196,
+          "p95_ms": 3267.265
+        },
+        "milestones_ms.saved": {
+          "n": 17,
+          "p50_ms": 2097.727,
+          "p95_ms": 3155.636
+        },
+        "phases_ms.candidate_prepare": {
+          "n": 17,
+          "p50_ms": 0.041,
+          "p95_ms": 70.513
+        },
+        "phases_ms.lookup": {
+          "n": 17,
+          "p50_ms": 1176.217,
+          "p95_ms": 2109.392
+        },
+        "phases_ms.native_ocr": {
+          "n": 17,
+          "p50_ms": 721.553,
+          "p95_ms": 926.872
+        },
+        "phases_ms.persistence": {
+          "n": 17,
+          "p50_ms": 6.88,
+          "p95_ms": 34.805
+        },
+        "phases_ms.preprocess": {
+          "n": 17,
+          "p50_ms": 140.351,
+          "p95_ms": 197.241
+        },
+        "phases_ms.resume": {
+          "n": 17,
+          "p50_ms": 0.044,
+          "p95_ms": 0.094
+        }
+      }
+    },
+    "duplicate_rejected": {
+      "n": 10,
+      "metrics": {
+        "milestones_ms.acquire": {
+          "n": 10,
+          "p50_ms": 0.108,
+          "p95_ms": 0.195
+        },
+        "milestones_ms.candidates": {
+          "n": 10,
+          "p50_ms": 997.476,
+          "p95_ms": 1109.828
+        },
+        "milestones_ms.finished": {
+          "n": 10,
+          "p50_ms": 997.867,
+          "p95_ms": 1110.599
+        },
+        "phases_ms.candidate_prepare": {
+          "n": 10,
+          "p50_ms": 0.028,
+          "p95_ms": 0.054
+        },
+        "phases_ms.lookup": {
+          "n": 10,
+          "p50_ms": 1.348,
+          "p95_ms": 430.347
+        },
+        "phases_ms.native_ocr": {
+          "n": 10,
+          "p50_ms": 719.9,
+          "p95_ms": 927.158
+        },
+        "phases_ms.preprocess": {
+          "n": 10,
+          "p50_ms": 130.08,
+          "p95_ms": 191.419
+        },
+        "phases_ms.resume": {
+          "n": 10,
+          "p50_ms": 0.024,
+          "p95_ms": 3.27
+        }
+      }
+    },
+    "not_found": {
+      "n": 10,
+      "metrics": {
+        "milestones_ms.acquire": {
+          "n": 10,
+          "p50_ms": 524.028,
+          "p95_ms": 596.87
+        },
+        "milestones_ms.candidates": {
+          "n": 10,
+          "p50_ms": 6154.291,
+          "p95_ms": 6347.103
+        },
+        "milestones_ms.finished": {
+          "n": 10,
+          "p50_ms": 6160.916,
+          "p95_ms": 6353.004
+        },
+        "phases_ms.candidate_prepare": {
+          "n": 10,
+          "p50_ms": 54.444,
+          "p95_ms": 59.744
+        },
+        "phases_ms.capture_photo": {
+          "n": 8,
+          "p50_ms": 514.632,
+          "p95_ms": 580.681
+        },
+        "phases_ms.lookup": {
+          "n": 10,
+          "p50_ms": 0.334,
+          "p95_ms": 1.365
+        },
+        "phases_ms.native_ocr": {
+          "n": 10,
+          "p50_ms": 255.008,
+          "p95_ms": 1498.045
+        },
+        "phases_ms.photo_read": {
+          "n": 8,
+          "p50_ms": 4.325,
+          "p95_ms": 7.077
+        },
+        "phases_ms.preprocess": {
+          "n": 10,
+          "p50_ms": 1128.671,
+          "p95_ms": 1350.329
+        },
+        "phases_ms.resume": {
+          "n": 10,
+          "p50_ms": 0.23,
+          "p95_ms": 0.269
+        }
+      }
+    }
+  },
+  "limits": "Missing phases stay missing. Duplicate/failure/cancelled attempts are separate from saved reads. No physical accuracy, throughput or competitor comparison is inferred."
+}

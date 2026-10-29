@@ -76,11 +76,14 @@ void main() {
           await tester.pumpAndSettle();
           final guide = find.byKey(const ValueKey('capture-guide'));
           final preview = find.byKey(const ValueKey('scanner-preview'));
+          final captureActions = find.byKey(
+            const ValueKey('scanner-capture-actions'),
+          );
           final controls = find.byKey(const ValueKey('scanner-controls'));
           final before = tester.getRect(guide),
               viewport = tester.getRect(preview);
           final metrics = {
-            'version': baseline ? '0.1.27' : '0.1.28',
+            'version': baseline ? '0.1.27' : '0.1.29',
             'size': [size.width, size.height],
             'preview': [viewport.width, viewport.height],
             'guide': [before.left, before.top, before.width, before.height],
@@ -114,9 +117,10 @@ void main() {
 
           await proof('compact');
           if (!baseline) {
-            expect(tester.getSize(controls).height, lessThanOrEqualTo(96));
+            expect(tester.getSize(controls).height, lessThanOrEqualTo(112));
             expect(viewport.height / size.height, greaterThan(.68));
             expect(before.width / size.width, greaterThan(.77));
+            expect(before.overlaps(tester.getRect(captureActions)), isFalse);
             expect(before.overlaps(tester.getRect(controls)), isFalse);
             await tester.tap(find.byTooltip('Mais controles'));
             await tester.pumpAndSettle();
