@@ -2025,383 +2025,408 @@ class _ScannerScreenState extends State<ScannerScreen>
     },
   );
 
-  @override
-  Widget build(BuildContext context) {
-    final camera = _camera;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // Fixed reserved panes keep controls and feedback outside the camera.
-            final panelHeight = math.min(300.0, constraints.maxHeight * .38);
-            return Column(
+  String get _lastCardLabel => _drafts.isEmpty
+      ? 'Posicione a primeira carta'
+      : (_drafts.last.inferred && _drafts.last.selected != null
+                ? 'Sugestão: ${_drafts.last.selected!.displayName}'
+                : _drafts.last.selected?.displayName) ??
+            _drafts.last.recognizedName ??
+            (_drafts.last.unresolved
+                ? 'Foto não resolvida'
+                : 'Impressão pendente');
+
+  Future<void> _moreControls() async {
+    if (_copySaving || _undoCopySaving || _routePaused) return;
+    _setRoutePaused(true);
+    String? action;
+    try {
+      action = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheet) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  color: Colors.black54,
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.arrow_back),
-                      ),
-                      Expanded(
-                        child: Text(
-                          widget.quick ? 'Scanner Rápido' : 'Escanear carta',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (widget.quick)
-                        IconButton(
-                          tooltip: 'Resetar sessão',
-                          onPressed:
-                              _copySaving ||
-                                  _recovering ||
-                                  _routePaused ||
-                                  _drafts.isEmpty
-                              ? null
-                              : _resetSession,
-                          icon: const Icon(Icons.restart_alt),
-                        ),
-                      IconButton(
-                        tooltip: _landscapeGuide
-                            ? 'Carta em pé'
-                            : 'Carta deitada / Rooms',
-                        onPressed: _working || _focusing
-                            ? null
-                            : () {
-                                _quality.reset();
-                                _latestFrame = null;
-                                _latestSample = null;
-                                setState(
-                                  () => _landscapeGuide = !_landscapeGuide,
-                                );
-                              },
-                        icon: Icon(
-                          _landscapeGuide
-                              ? Icons.crop_portrait
-                              : Icons.crop_landscape,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Pesquisar manualmente',
-                        onPressed: _working || _userPaused ? null : _manual,
-                        icon: const Icon(Icons.search),
-                      ),
-                      IconButton(
-                        tooltip: 'Lanterna',
-                        onPressed: _flash,
-                        icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
-                      ),
-                    ],
-                  ),
-                ),
                 Row(
                   children: [
                     Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          children: [
-                            Icon(Icons.circle, size: 12, color: _signalColor),
-                            const SizedBox(width: 6),
-                            Expanded(
+                      child: Text(
+                        'Controles do scanner',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(sheet),
+                      child: const Text('Recolher menu'),
+                    ),
+                  ],
+                ),
+                const Text('Leitura pausada enquanto o menu estiver aberto.'),
+                if (widget.quick)
+                  Text(
+                    '${_drafts.length} leituras guardadas · $_unresolvedCount sem sugestão de edição',
+                  ),
+                if (_drafts.isNotEmpty)
+                  ListTile(
+                    title: Text(_lastCardLabel),
+                    subtitle: _drafts.last.selected == null
+                        ? const Text('Edição não identificada — revisar')
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
+                              ),
+                              PrintChoiceBadge(
+                                basis: _drafts.last.printChoiceBasis,
+                                needsReview:
+                                    _drafts.last.inferred ||
+                                    _drafts.last.needsPrintCheck,
+                              ),
+                            ],
+                          ),
+                    onTap: () => Navigator.pop(sheet, 'review'),
+                  ),
+                if (_batchSet != null)
+                  Text(
+                    'Lote ${_batchSet!.toUpperCase()} · preferência pela básica, sem confirmar edição',
+                  ),
+                Text(_error ?? _status),
+                if (_error != null)
+                  TextButton(
+                    onPressed: () => Navigator.pop(sheet, 'retry'),
+                    child: const Text('Tentar câmera novamente'),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.speed),
+                  title: Text('Modo: ${_profile.label}'),
+                  onTap: () => Navigator.pop(sheet, 'profile'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.tune),
+                  title: const Text('Ajustes'),
+                  onTap: () => Navigator.pop(sheet, 'settings'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.search),
+                  title: const Text('Pesquisar manualmente'),
+                  onTap: () => Navigator.pop(sheet, 'manual'),
+                ),
+                if (widget.quick)
+                  ListTile(
+                    leading: const Icon(Icons.list_alt),
+                    title: const Text('Revisar sessão'),
+                    onTap: () => Navigator.pop(sheet, 'review'),
+                  ),
+                if (widget.quick)
+                  ListTile(
+                    leading: const Icon(Icons.restart_alt),
+                    title: const Text('Resetar sessão'),
+                    enabled: !_recovering && _drafts.isNotEmpty,
+                    onTap: () => Navigator.pop(sheet, 'reset'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      _setRoutePaused(false);
+    }
+    if (!mounted) return;
+    switch (action) {
+      case 'profile':
+        await _pickProfile();
+      case 'settings':
+        await _settings();
+      case 'manual':
+        await _manual();
+      case 'review':
+        await _reviewSession();
+      case 'reset':
+        await _resetSession();
+      case 'retry':
+        await _initialize();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = _camera;
+    final compactButton = TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      minimumSize: const Size(48, 48),
+    );
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          children: [
+            SizedBox(
+              height: 48,
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+                  Expanded(
+                    child: Text(
+                      widget.quick ? 'Scanner Rápido' : 'Escanear carta',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: _landscapeGuide
+                        ? 'Carta em pé'
+                        : 'Carta deitada / Rooms',
+                    onPressed: _working || _focusing
+                        ? null
+                        : () {
+                            _quality.reset();
+                            _latestFrame = null;
+                            _latestSample = null;
+                            setState(() => _landscapeGuide = !_landscapeGuide);
+                          },
+                    icon: Icon(
+                      _landscapeGuide
+                          ? Icons.crop_portrait
+                          : Icons.crop_landscape,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Lanterna',
+                    onPressed: _flash,
+                    icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
+                  ),
+                ],
+              ),
+            ),
+            // One stable status slot: feedback never moves the camera or its ROI.
+            SizedBox(
+              height: 48,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: _copyNotice != null
+                    ? Row(
+                        key: const ValueKey('copy-notice'),
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              liveRegion: true,
                               child: Text(
-                                _userPaused
-                                    ? 'Pausado'
-                                    : _working
-                                    ? 'Lendo carta…'
-                                    : _qualityError ?? _quality.state.message,
-                                maxLines: 2,
+                                _copyNoticeCount == 1
+                                    ? 'Uma cópia igual guardada.'
+                                    : '$_copyNoticeCount cópias guardadas.',
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _undoCopySaving ? null : _undoCopy,
+                            child: const Text('Desfazer'),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Icon(Icons.circle, size: 12, color: _signalColor),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _error ??
+                                  (_userPaused
+                                      ? 'Pausado'
+                                      : _working
+                                      ? 'Lendo carta…'
+                                      : _qualityError ??
+                                            _quality.state.message),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+            Expanded(
+              child: SizedBox(
+                key: const ValueKey('scanner-preview'),
+                width: double.infinity,
+                child: _capturePreview(),
+              ),
+            ),
+            SizedBox(
+              key: const ValueKey('scanner-controls'),
+              height: widget.quick ? 96 : 48,
+              child: ColoredBox(
+                color: Colors.black87,
+                child: Column(
+                  children: [
+                    if (widget.quick)
+                      SizedBox(
+                        height: 48,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 72,
+                              child: TextButton(
+                                style: compactButton,
+                                onPressed: _routePaused ? null : _pauseOrResume,
+                                child: Text(
+                                  _userPaused ? 'Retomar' : 'Pausar',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 92,
+                              child: TextButton(
+                                style: compactButton,
+                                onPressed: _userPaused || _routePaused
+                                    ? null
+                                    : _skipAttempt,
+                                child: const Text(
+                                  'Pular tentativa',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: _pendingPhoto != null
+                                  ? TextButton(
+                                      style: compactButton,
+                                      onPressed: _working || _userPaused
+                                          ? null
+                                          : _saveUnresolved,
+                                      child: const Text(
+                                        'Guardar foto para revisão',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    )
+                                  : InkWell(
+                                      onTap: _working || _drafts.isEmpty
+                                          ? null
+                                          : () =>
+                                                _reviewSession(editLast: true),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                        ),
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              _drafts.isEmpty
+                                                  ? 'Nenhuma leitura'
+                                                  : '${_drafts.length} · $_lastCardLabel',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                            if (_drafts.isNotEmpty)
+                                              Text(
+                                                _drafts.last.selected == null
+                                                    ? 'Revisar edição'
+                                                    : '${_drafts.last.inferred || _drafts.last.needsPrintCheck || _drafts.last.printChoiceBasis == 'standard_assumed' ? 'Revisar · ' : ''}${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                             ),
                           ],
                         ),
                       ),
-                    ),
                     SizedBox(
-                      width: constraints.maxWidth * .42,
-                      child: TextButton(
-                        onPressed: _working ? null : _pickProfile,
-                        child: Text(
-                          'Modo: ${_profile.label}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      height: 48,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 72,
+                            child: Tooltip(
+                              message: 'Mais controles',
+                              child: TextButton(
+                                style: compactButton,
+                                onPressed: _copySaving || _undoCopySaving
+                                    ? null
+                                    : _moreControls,
+                                child: const Text(
+                                  'Menu',
+                                  maxLines: 1,
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (widget.quick && _drafts.isNotEmpty)
+                            Expanded(
+                              child: TextButton(
+                                style: compactButton,
+                                onPressed:
+                                    _copySaving ||
+                                        _undoCopySaving ||
+                                        _routePaused ||
+                                        _userPaused ||
+                                        !_drafts.last.finishValid
+                                    ? null
+                                    : _sameCopy,
+                                child: const Text(
+                                  '+1 cópia igual',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                onPressed:
+                                    _working || _userPaused || camera == null
+                                    ? null
+                                    : _captureManually,
+                                child: const Text(
+                                  'Capturar',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                Expanded(
-                  child: SizedBox(
-                    key: const ValueKey('scanner-preview'),
-                    width: double.infinity,
-                    child: _capturePreview(),
-                  ),
-                ),
-                SizedBox(
-                  key: const ValueKey('scanner-controls'),
-                  height: panelHeight,
-                  child: ColoredBox(
-                    color: Colors.black87,
-                    child: Column(
-                      children: [
-                        if (widget.quick)
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextButton(
-                                  onPressed: _routePaused
-                                      ? null
-                                      : _pauseOrResume,
-                                  child: Text(
-                                    _userPaused ? 'Retomar' : 'Pausar',
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: TextButton(
-                                  onPressed: _userPaused || _routePaused
-                                      ? null
-                                      : _skipAttempt,
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Pular tentativa',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                              if (_drafts.isNotEmpty)
-                                Expanded(
-                                  child: TextButton(
-                                    onPressed:
-                                        _copySaving ||
-                                            _undoCopySaving ||
-                                            _routePaused ||
-                                            _userPaused ||
-                                            !_drafts.last.finishValid
-                                        ? null
-                                        : _sameCopy,
-                                    style: TextButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                      ),
-                                    ),
-                                    child: const Text(
-                                      '+1 cópia igual',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        if (_copyNotice != null)
-                          Row(
-                            key: const ValueKey('copy-notice'),
-                            children: [
-                              Expanded(
-                                child: Semantics(
-                                  liveRegion: true,
-                                  child: Text(
-                                    _copyNoticeCount == 1
-                                        ? 'Uma cópia igual guardada.'
-                                        : '$_copyNoticeCount cópias guardadas.',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: _undoCopySaving ? null : _undoCopy,
-                                child: const Text('Desfazer'),
-                              ),
-                            ],
-                          ),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (widget.quick)
-                                  Text(
-                                    '${_drafts.length} leituras guardadas · $_unresolvedCount sem sugestão de edição',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium,
-                                  ),
-                                if (_batchSet != null)
-                                  Text(
-                                    'Lote ${_batchSet!.toUpperCase()} · preferência pela básica, sem confirmar edição',
-                                  ),
-                                if (widget.quick && _drafts.isNotEmpty) ...[
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: ListTile(
-                                      isThreeLine: true,
-                                      contentPadding: EdgeInsets.zero,
-                                      leading: _drafts.last.photo == null
-                                          ? const Icon(Icons.style)
-                                          : Image.memory(
-                                              _drafts.last.photo!,
-                                              width: 40,
-                                              errorBuilder: (_, __, ___) =>
-                                                  const Icon(Icons.style),
-                                            ),
-                                      title: Text(
-                                        (_drafts.last.inferred &&
-                                                    _drafts.last.selected !=
-                                                        null
-                                                ? 'Sugestão: ${_drafts.last.selected!.displayName}'
-                                                : _drafts
-                                                      .last
-                                                      .selected
-                                                      ?.displayName) ??
-                                            _drafts.last.recognizedName ??
-                                            (_drafts.last.unresolved
-                                                ? 'Foto não resolvida'
-                                                : 'Impressão pendente'),
-                                        maxLines: 1,
-                                      ),
-                                      subtitle: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            _drafts.last.selected == null
-                                                ? 'Edição não identificada — revisar'
-                                                : '${_drafts.last.selected!.setCode.toUpperCase()} · #${_drafts.last.selected!.collectorNumber}',
-                                          ),
-                                          if (_drafts.last.selected != null)
-                                            PrintChoiceBadge(
-                                              basis:
-                                                  _drafts.last.printChoiceBasis,
-                                              needsReview:
-                                                  _drafts.last.inferred ||
-                                                  _drafts.last.needsPrintCheck,
-                                            ),
-                                        ],
-                                      ),
-                                      onTap: _working
-                                          ? null
-                                          : () =>
-                                                _reviewSession(editLast: true),
-                                    ),
-                                  ),
-                                ],
-                                if (_pendingPhoto != null && widget.quick)
-                                  TextButton(
-                                    onPressed: _working || _userPaused
-                                        ? null
-                                        : _saveUnresolved,
-                                    child: const Text(
-                                      'Guardar foto para revisão',
-                                    ),
-                                  ),
-                                if (_error != null)
-                                  Text(_error!)
-                                else
-                                  Text(
-                                    _status,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                if (_error != null)
-                                  TextButton(
-                                    onPressed: _initialize,
-                                    child: const Text(
-                                      'Tentar câmera novamente',
-                                    ),
-                                  ),
-                                if (_working) const LinearProgressIndicator(),
-                                if (!widget.quick)
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 8),
-                                    child: Text(
-                                      'Carta em pé. Alinhe as bordas; nome e rodapé visíveis. Toque para focar.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Ajustes',
-                                    onPressed: _working || camera == null
-                                        ? null
-                                        : _settings,
-                                    icon: const Icon(Icons.tune),
-                                  ),
-                                  if (widget.quick) ...[
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                          ),
-                                        ),
-                                        onPressed: _working
-                                            ? null
-                                            : _reviewSession,
-                                        child: const Text(
-                                          'Revisar sessão',
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          textAlign: TextAlign.center,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  Expanded(
-                                    child: FilledButton(
-                                      style: FilledButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                        ),
-                                      ),
-                                      onPressed:
-                                          _working ||
-                                              _userPaused ||
-                                              camera == null
-                                          ? null
-                                          : _captureManually,
-                                      child: const Text(
-                                        'Capturar',
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+              ),
+            ),
+          ],
         ),
       ),
     );

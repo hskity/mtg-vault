@@ -230,6 +230,8 @@ void main() {
       expect(store.drafts.length, 1);
       expect(beeps, 1);
       // The rigorous profile still checks reprints during capture.
+      await tester.tap(find.byTooltip('Mais controles'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Modo: Equilibrado'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Rigoroso'));
@@ -250,9 +252,14 @@ void main() {
       expect(beeps, 1);
       ocr.pending = Completer<OcrReading>();
       await capture();
-      await tester.tap(find.byTooltip('Resetar sessão'));
+      await tester.tap(find.byTooltip('Mais controles'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Resetar sessão'));
+      await tester.tap(find.text('Resetar sessão'));
+      await tester.pumpAndSettle();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.text('Resetar sessão'));
       await tester.tap(find.text('Resetar sessão'));
       await tester.pump();
       ocr.pending!.complete(
@@ -441,15 +448,24 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 1200)),
         );
         await tester.pump();
-        await tester.tap(find.byTooltip('Resetar sessão'));
+        await tester.tap(find.byTooltip('Mais controles'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Resetar sessão'));
+        await tester.tap(find.text('Resetar sessão'));
+        await tester.pumpAndSettle();
         await tester.pumpAndSettle();
         expect(find.text('Resetar sessão?'), findsOneWidget);
         await tester.tap(find.text('Cancelar'));
         await tester.pumpAndSettle();
         expect(store.drafts.length, 20);
         store.failReset = true;
-        await tester.tap(find.byTooltip('Resetar sessão'));
+        await tester.tap(find.byTooltip('Mais controles'));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Resetar sessão'));
+        await tester.tap(find.text('Resetar sessão'));
+        await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Resetar sessão'));
         await tester.tap(find.text('Resetar sessão'));
         await tester.pump(const Duration(milliseconds: 500));
         await tester.runAsync(
@@ -459,8 +475,13 @@ void main() {
         expect(store.drafts.length, 20);
         expect(beeps, 20);
         store.failReset = false;
-        await tester.tap(find.byTooltip('Resetar sessão'));
+        await tester.tap(find.byTooltip('Mais controles'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Resetar sessão'));
+        await tester.tap(find.text('Resetar sessão'));
+        await tester.pumpAndSettle();
         await tester.pump(const Duration(milliseconds: 500));
+        await tester.ensureVisible(find.text('Resetar sessão'));
         await tester.tap(find.text('Resetar sessão'));
         await tester.pump(const Duration(milliseconds: 500));
         expect(store.drafts, isEmpty);

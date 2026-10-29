@@ -1,5 +1,7 @@
 # Próxima alteração do MTG Vault
 
+Atualização0.1.28: corrigida a redução excessiva da área de captura por menu compacto/recolhível. Medidas reproduzidas e imagens em [ENTREGA_028.md](ENTREGA_028.md). S22 ausente do USB: instalar028 e comparar fisicamente área útil, enquadramento e controles quando reconectado.
+
 Atualização 0.1.27: diagnóstico de sessão longa recuperado, controles separados do preview, aviso único de cópia/desfazer e OCR chinês com preferência de idioma. Evidências, limites e reteste em [ENTREGA_027.md](ENTREGA_027.md). Comparação física de lote conhecido e desempenho sustentado permanecem pendentes.
 
 Atualização 0.1.26: revisão técnica com listas sob demanda, metadados reutilizados, limites de download durante recepção, cache tolerante a falhas, encerramento da API, proteção de troca de coleção e limpeza de legado. Detalhes e próximos passos em [REVISAO_CODIGO_026.md](REVISAO_CODIGO_026.md). Reteste físico pendente; seções anteriores preservam histórico.

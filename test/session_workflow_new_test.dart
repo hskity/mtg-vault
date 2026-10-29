@@ -91,7 +91,7 @@ void main() {
         });
         await tester.pumpAndSettle();
         expect(beeps, 1);
-        expect(find.text('M11 · #149'), findsOneWidget);
+        expect(find.textContaining('M11 · #149'), findsOneWidget);
         await tester.ensureVisible(find.text('+1 cópia igual'));
         await tester.runAsync(() async {
           await tester.tap(find.text('+1 cópia igual'));

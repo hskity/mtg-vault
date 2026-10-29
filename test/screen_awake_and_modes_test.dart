@@ -45,19 +45,29 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(awake.last, true);
+        await tester.tap(find.byTooltip('Mais controles'));
+        await tester.pumpAndSettle();
         expect(find.text('Modo: Equilibrado'), findsOneWidget);
+        await tester.tap(find.text('Recolher menu'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Pausar'));
         await tester.pump();
         expect(awake.last, false);
         await tester.tap(find.text('Retomar'));
         await tester.pump();
         expect(awake.last, true);
+        await tester.tap(find.byTooltip('Mais controles'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Modo: Equilibrado'));
         await tester.pumpAndSettle();
         expect(awake.last, false);
         await tester.tap(find.text('Rápido'));
         await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Mais controles'));
+        await tester.pumpAndSettle();
         expect(find.text('Modo: Rápido'), findsOneWidget);
+        await tester.tap(find.text('Recolher menu'));
+        await tester.pumpAndSettle();
         expect(store.cache['mtg-local:scanner:profile']!.body, 'fast');
         expect(awake.last, true);
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -83,7 +93,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Mais controles'));
+        await tester.pumpAndSettle();
         expect(find.text('Modo: Rápido'), findsOneWidget);
+        await tester.tap(find.text('Recolher menu'));
+        await tester.pumpAndSettle();
       } finally {
         await tester.pumpWidget(const SizedBox());
         await tester.pump();

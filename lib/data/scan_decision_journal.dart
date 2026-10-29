@@ -56,7 +56,7 @@ class ScanDecisionJournal {
         : CardEvidence.fromReading(reading, assumeEnglish: true);
     final row = <String, Object?>{
       'at_utc': DateTime.now().toUtc().toIso8601String(),
-      'app_version': '0.1.27',
+      'app_version': '0.1.28',
       'ocr_language': ocrLanguage,
       'session': _clip(session, 96),
       'attempt': attempt,
@@ -115,7 +115,7 @@ class ScanDecisionJournal {
     await _tails[cache];
     return const JsonEncoder.withIndent('  ').convert({
       'format': 1,
-      'app_version': '0.1.27',
+      'app_version': '0.1.28',
       'max_records': maxRecords,
       'notice':
           'Metadados locais das últimas tentativas; sem fotos. '

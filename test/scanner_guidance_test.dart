@@ -192,8 +192,13 @@ void main() {
           greaterThan(tester.getRect(guide).bottom),
         );
         expect(tester.takeException(), isNull);
-        expect(tester.getCenter(find.byTooltip('Ajustes')).dy, lessThan(700));
-        await tester.tap(find.byTooltip('Ajustes'));
+        expect(
+          tester.getCenter(find.byTooltip('Mais controles')).dy,
+          lessThan(700),
+        );
+        await tester.tap(find.byTooltip('Mais controles'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ajustes'));
         await tester.pumpAndSettle();
         final mode = find.byType(SegmentedButton<CaptureMode>);
         expect(tester.widget<SegmentedButton<CaptureMode>>(mode).selected, {

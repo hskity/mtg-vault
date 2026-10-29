@@ -1,12 +1,12 @@
-# MTG Vault — Android 0.1.27
+# MTG Vault — Android 0.1.28
 
 Aplicativo Flutter para reconhecer, conferir e organizar impressões físicas de Magic: The Gathering. Código no repositório privado `skity/card-scan`.
 
 ## Estado atual
 
-**0.1.27+28:** controles separados do preview, aviso único de cópia com desfazer e confirmação sem bloquear captura pelo áudio. OCR chinês embarcado e preferência persistente de idioma; títulos CJK curtos e multilinha por alias exato. Diagnóstico da sessão de 19min analisado sem atribuir as falhas a um idioma sem evidência. [Correções, resultados e limites](docs/ENTREGA_027.md).
+**0.1.28+29:** painel fixo grande substituído por controles compactos e botão Menu. Detalhes abrem/recolhem sem redimensionar o enquadramento; cópia/desfazer e OCR027 preservados. [Comparação antes/depois, medidas e limites](docs/ENTREGA_028.md).
 
-280 testes Flutter na suíte completa e replay opt-in adicional aprovados, 15 Python e oito Kotlin; análise limpa. S22 executou 27 passagens OCR em dez referências oficiais. Lightning Bolt JP/ZHS resolveu por título; Cindervines JP/ZHS/ZHT ainda teve título corrompido. Isso não mede a precisão da câmera física nem confirma edição. Diagnóstico 0.1.27/code2028 instalado por atualização no S22, preservando a instalação e dados. APKs normal e diagnóstico ARM64 validados com assinatura original; [checagens e hashes](docs/APK_027_CHECKS.txt). [Release 0.1.27](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.27) publicada e conferida; validação física pendente. Revisão geral anterior em [REVISAO_CODIGO_026.md](docs/REVISAO_CODIGO_026.md).
+282 testes Flutter na suíte completa aprovados; análise limpa. Após refinamento final, dois testes de layout e19regressões passaram novamente. APKs ARM64 normal e diagnóstico, code2029 e assinatura original, [verificados](docs/APK_028_CHECKS.txt). [Release0.1.28](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.28) para validação. S22 ausente do USB nesta correção: instalação028 e conferência física pendentes; última instalação comprovada027. As medidas/imagens publicadas são reprodução de layout, não câmera física. [Diagnóstico e resultados de OCR027](docs/ENTREGA_027.md); [revisão geral026](docs/REVISAO_CODIGO_026.md).
 
 ## Funcionalidades
 
