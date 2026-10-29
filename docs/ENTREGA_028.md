@@ -43,4 +43,4 @@ O S22 não apareceu na lista USB nas verificações desta correção. **Instala�
 
 Teste físico mais útil: comparar o enquadramento com a mesma carta e distância, abrir/recolher o menu e conferir que a carta continua inteira no guia. Em seguida capturar três cartas, usar+1duas vezes e desfazer uma, alternar Rooms e voltar ao retrato. Exportar diagnóstico após um lote conhecido. Limites anteriores preservados: Lightning Bolt JP/ZHS foi reconhecido no replay0.1.27; Cindervines JP/ZHS/ZHT não resolveu por título. Esta versão não acrescenta nova promessa de OCR nem taxa de acerto.
 
-Publicação privada na tagv0.1.28 com dois APKs e hashes; fontes automáticas sem chave. Conferência final registrada após a publicação.
+Publicação privada concluída e conferida na interface: [v0.1.28](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.28), código/tag `42b3ec0fbc61f2856a188f1cf9255f7125e6252b`. Página marcada Privado e Pré-lançamento, com APKs normal e diagnóstico (38MiB cada), hashes198bytes e fontes automáticas ZIP/TAR sem chave. Main e tag enviadas sem force push. Instalação e prova física continuam pendentes por ausência do S22 no USB.

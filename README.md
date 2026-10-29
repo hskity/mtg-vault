@@ -6,7 +6,7 @@ Aplicativo Flutter para reconhecer, conferir e organizar impressões físicas de
 
 **0.1.28+29:** painel fixo grande substituído por controles compactos e botão Menu. Detalhes abrem/recolhem sem redimensionar o enquadramento; cópia/desfazer e OCR027 preservados. [Comparação antes/depois, medidas e limites](docs/ENTREGA_028.md).
 
-282 testes Flutter na suíte completa aprovados; análise limpa. Após refinamento final, dois testes de layout e19regressões passaram novamente. APKs ARM64 normal e diagnóstico, code2029 e assinatura original, [verificados](docs/APK_028_CHECKS.txt). [Release0.1.28](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.28) para validação. S22 ausente do USB nesta correção: instalação028 e conferência física pendentes; última instalação comprovada027. As medidas/imagens publicadas são reprodução de layout, não câmera física. [Diagnóstico e resultados de OCR027](docs/ENTREGA_027.md); [revisão geral026](docs/REVISAO_CODIGO_026.md).
+282 testes Flutter na suíte completa aprovados; análise limpa. Após refinamento final, dois testes de layout e19regressões passaram novamente. APKs ARM64 normal e diagnóstico, code2029 e assinatura original, [verificados](docs/APK_028_CHECKS.txt). [Release0.1.28](http://192.168.15.4:3000/skity/card-scan/releases/tag/v0.1.28) publicada e conferida, para validação. S22 ausente do USB nesta correção: instalação028 e conferência física pendentes; última instalação comprovada027. As medidas/imagens publicadas são reprodução de layout, não câmera física. [Diagnóstico e resultados de OCR027](docs/ENTREGA_027.md); [revisão geral026](docs/REVISAO_CODIGO_026.md).
 
 ## Funcionalidades
 
