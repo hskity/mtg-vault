@@ -1,6 +1,6 @@
 # Próxima alteração do MTG Vault
 
-Atualização0.1.29: implementado fluxo progressivo inspirado nas referências fornecidas, com câmera ampla, resultado legível e ações rápidas, origem explícita do idioma e métricas exportáveis. [Evidências e protocolo físico](ENTREGA_029.md). S22 ausente: instalar029 e repetir lote conhecido nas mesmas condições; medir p50/p95 sem inferir velocidade/precisão do relato concorrente.
+Atualização0.1.29: implementado fluxo progressivo inspirado nas referências fornecidas, com câmera ampla, resultado legível e ações rápidas, origem explícita do idioma e métricas exportáveis. [Evidências e protocolo físico](ENTREGA_029.md). S22 atualizado para029 diagnóstico/code2030 em29/10; integridade e abertura confirmadas, data original preservada. Repetir lote conhecido nas mesmas condições; medir p50/p95 sem inferir velocidade/precisão do relato concorrente.
 
 Atualização0.1.28: corrigida a redução excessiva da área de captura por menu compacto/recolhível. Medidas reproduzidas e imagens em [ENTREGA_028.md](ENTREGA_028.md). S22 ausente do USB: instalar028 e comparar fisicamente área útil, enquadramento e controles quando reconectado.
 
