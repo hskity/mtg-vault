@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'dart:io';
 
+import '../../core/app_theme.dart';
 import '../../domain/collection_card.dart';
 import '../../domain/card_print.dart';
 import '../../data/official_images.dart';
@@ -76,7 +77,7 @@ class _CardPictureState extends State<CardPicture> {
           builder: (_, snapshot) =>
               snapshot.connectionState == ConnectionState.waiting
               ? const ColoredBox(
-                  color: Color(0xFF262B35),
+                  color: AppTheme.surface,
                   child: Center(
                     child: SizedBox(
                       width: 20,
@@ -100,7 +101,7 @@ class _CardPictureState extends State<CardPicture> {
     ),
   );
   Widget _placeholder() => const ColoredBox(
-    color: Color(0xFF262B35),
+    color: AppTheme.surface,
     child: Center(child: Icon(Icons.style_outlined)),
   );
 }

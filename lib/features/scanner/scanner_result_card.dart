@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../domain/scan_draft.dart';
+import '../../core/app_theme.dart';
 import '../shared/card_widgets.dart';
 
 /// Identity can appear before a printing is resolved. Unsaved results never get a count.
@@ -52,7 +53,7 @@ class ScannerResultCard extends StatelessWidget {
       liveRegion: true,
       child: Material(
         key: const ValueKey('scanner-result'),
-        color: const Color(0xFF1C2029),
+        color: AppTheme.surface,
         child: InkWell(
           onTap: onDetails,
           child: Padding(
@@ -99,7 +100,7 @@ class ScannerResultCard extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 11,
                             height: 1.1,
-                            color: Colors.white70,
+                            color: AppTheme.muted,
                           ),
                         ),
                       Text(
@@ -115,7 +116,7 @@ class ScannerResultCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           height: 1.1,
-                          color: pending ? Colors.amber : Colors.white70,
+                          color: pending ? AppTheme.accent : AppTheme.muted,
                         ),
                       ),
                     ],

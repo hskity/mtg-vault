@@ -24,10 +24,11 @@ class HomeScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.style_rounded,
-                      color: AppTheme.accent,
-                      size: 32,
+                    Image.asset(
+                      'assets/branding/vault_mark.png',
+                      width: 48,
+                      height: 48,
+                      excludeFromSemantics: true,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -44,14 +45,14 @@ class HomeScreen extends StatelessWidget {
                 Text(
                   'Cada carta.\nA edição certa.',
                   style: text.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     height: 1.15,
                   ),
                 ),
                 const SizedBox(height: 16),
                 Text(
                   'Reconheça, confira e organize sua coleção de Magic.',
-                  style: text.bodyLarge?.copyWith(color: Colors.white70),
+                  style: text.bodyLarge?.copyWith(color: AppTheme.muted),
                 ),
                 const SizedBox(height: 32),
                 _HomeAction(
@@ -82,7 +83,7 @@ class HomeScreen extends StatelessWidget {
                 const SizedBox(height: 28),
                 Text(
                   'Sua coleção começa com a impressão correta.',
-                  style: text.bodySmall?.copyWith(color: Colors.white54),
+                  style: text.bodySmall?.copyWith(color: AppTheme.muted),
                 ),
               ],
             ),
@@ -110,7 +111,7 @@ class _HomeAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = primary ? AppTheme.background : Colors.white;
+    final foreground = primary ? AppTheme.background : AppTheme.foreground;
     return Material(
       color: primary ? AppTheme.accent : AppTheme.surface,
       borderRadius: BorderRadius.circular(20),
@@ -138,7 +139,7 @@ class _HomeAction extends StatelessWidget {
                     Text(
                       subtitle,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: primary ? Colors.black87 : Colors.white70,
+                        color: primary ? AppTheme.background : AppTheme.muted,
                       ),
                     ),
                   ],
