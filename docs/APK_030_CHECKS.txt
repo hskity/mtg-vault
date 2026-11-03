@@ -1,0 +1,17 @@
+MTG Vault0.1.30+31 / ARM64 code2031
+Código compilado: be35d8c4dc6cdd3f2e1abd78138ffd20add1cdd9
+ApplicationId: br.com.henrique.mtg_vault
+Certificado SHA256 original: 298b88ae2a5a8edf634ce19cffdf1656633ab60699ebae39f7261564d3642397
+Permissões idênticas à029; minSDK24/target36.
+Normal semMTG_TRACE; diagnóstico comMTG_TRACE. Catálogo024 preservado; assets de marca/fonte/licença conferidos, sem chaves nosAPKs.
+Ícones compilados: cinco densidades com pixels iguais à origem; adaptiveiconAPI26+ conferido no recurso binário.
+
+MTG_Vault_0.1.30_arm64.apk
+39710043 bytes
+SHA256 103d47a938c959c733d29044c77d998facfc6434976a460e83657cff495c42fe
+
+MTG_Vault_0.1.30_diagnostico_arm64.apk
+39710043 bytes
+SHA256 c8a4de60dc13a98d31db592d270ae36ad1da46c2d095fa6d117adbc2c84b6439
+
+Sem instalação, hospedagem ou publicação nesta tarefa.

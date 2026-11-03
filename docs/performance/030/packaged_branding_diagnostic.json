@@ -1,0 +1,26 @@
+{
+  "mdpi": {
+    "size": 48,
+    "pixels_identical": true
+  },
+  "hdpi": {
+    "size": 72,
+    "pixels_identical": true
+  },
+  "xhdpi": {
+    "size": 96,
+    "pixels_identical": true
+  },
+  "xxhdpi": {
+    "size": 144,
+    "pixels_identical": true
+  },
+  "xxxhdpi": {
+    "size": 192,
+    "pixels_identical": true
+  },
+  "anydpi-v26": {
+    "adaptive_icon_compiled": true
+  },
+  "permissions_identical_to_029": true
+}

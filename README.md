@@ -1,6 +1,6 @@
 # MTG Vault — Android 0.1.30
 
-**0.1.30+31 — identidade visual local:** tema StackTales, monogramaMV, fonte de títulos licenciada e íconeAndroid legado/adaptável. Captura grande e menu preservados. [Verificação e limites](docs/ENTREGA_030.md). APK em preparação; sem instalação ou publicação nesta tarefa.
+**0.1.30+31 — identidade visual local:** tema StackTales, monogramaMV, fonte de títulos licenciada e íconeAndroid legado/adaptável. Captura grande e menu preservados. [Verificação e limites](docs/ENTREGA_030.md). APKsARM64 normal/diagnóstico0.1.30/code2031 conferidos, assinatura original e hashes emdocs/APK_030_CHECKS.txt; sem instalação ou publicação nesta tarefa.
 
 Aplicativo Flutter para reconhecer, conferir e organizar impressões físicas de Magic: The Gathering. Código no repositório privado `skity/card-scan`.
 

@@ -1,0 +1,84 @@
+{
+  "contrast_WCAG_sRGB": {
+    "foreground_on_background": 17.0,
+    "foreground_on_surface": 14.43,
+    "muted_on_background": 9.37,
+    "muted_on_surface": 7.95,
+    "accent_on_background": 11.63,
+    "accent_on_surface": 9.87,
+    "background_on_accent": 11.63
+  },
+  "legacy_icons": [
+    {
+      "density": "mdpi",
+      "px": 48,
+      "sha256": "5e874e0ad2367acea5e798225a8447c249ea3014cb9d787ee91d99f473c71a35"
+    },
+    {
+      "density": "hdpi",
+      "px": 72,
+      "sha256": "572e56fa59591d23fa3d80645502d41c560101803dbe468e33257a952b77bfc4"
+    },
+    {
+      "density": "xhdpi",
+      "px": 96,
+      "sha256": "6e1f432e9a99023fa8f52435908d2fad3523f9d579db7e16bc4f7b8b916769a3"
+    },
+    {
+      "density": "xxhdpi",
+      "px": 144,
+      "sha256": "f4c8778a6818b91a0498b45e98f011fa278ee66677a1e6c7784409e9a9f2a95f"
+    },
+    {
+      "density": "xxxhdpi",
+      "px": 192,
+      "sha256": "985e127f8366b5f23a17bebc0ef5c4dbb171d8a861897f8b53eaf9f0b11d0671"
+    }
+  ],
+  "adaptive_foreground_inset_dp": 16,
+  "adaptive_ring_diameter_dp": 63.65,
+  "scanner_source_identical_to_base": true,
+  "geometry": [
+    {
+      "screen": [
+        320.0,
+        640.0
+      ],
+      "text_scale": 1.2,
+      "preview": [
+        320.0,
+        480.0
+      ],
+      "guide": [
+        25.599999999999994,
+        86.26666666666668,
+        268.79999999999995,
+        375.4666666666667
+      ],
+      "same_as_029_theme": true,
+      "same_with_menu_open": true,
+      "environment": "Flutter widget replay; simulated camera and public reference; not a physical phone."
+    },
+    {
+      "screen": [
+        390.0,
+        844.0
+      ],
+      "text_scale": 1.2,
+      "preview": [
+        390.0,
+        684.0
+      ],
+      "guide": [
+        31.200000000000017,
+        147.20000000000005,
+        327.5999999999999,
+        457.5999999999999
+      ],
+      "same_as_029_theme": true,
+      "same_with_menu_open": true,
+      "environment": "Flutter widget replay; simulated camera and public reference; not a physical phone."
+    }
+  ],
+  "phone_test": false
+}
