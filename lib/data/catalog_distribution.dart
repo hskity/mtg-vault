@@ -385,11 +385,13 @@ class CatalogDistribution {
   }) async {
     final next = LocalCatalog(catalog.cache, folder: catalog.folder);
     await next.importPackage(bytes, api: api, current: current);
-    _base = next;
-    if (_installed.isEmpty) {
-      await catalog.load();
-    } else {
-      catalog.activatePackages([next, ..._installed]);
+    // Rebuild the base from all bundled sets plus the imported package, so a
+    // legacy import cannot hide a newly bundled set during this session.
+    await catalog.load();
+    _base = LocalCatalog(catalog.cache, folder: catalog.folder)
+      ..adoptPrepared(catalog);
+    if (_installed.isNotEmpty) {
+      catalog.activatePackages([_base!, ..._installed]);
     }
   }
 }

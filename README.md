@@ -1,4 +1,7 @@
-# MTG Vault — Android 0.1.30
+# MTG Vault — Android 0.1.31
+
+**0.1.31+32:** base StarTrek conferida em13/11/2026;1162impressõesEN locais e2426novos títulos/aliases. [Cobertura, validação e disponibilidade](docs/ENTREGA_031.md). APK em preparação; servidor e instalação não declarados atualizados.
+
 
 **0.1.30+31 — identidade visual local:** tema StackTales, monogramaMV, fonte de títulos licenciada e íconeAndroid legado/adaptável. Captura grande e menu preservados. [Verificação e limites](docs/ENTREGA_030.md). APKsARM64 normal/diagnóstico0.1.30/code2031 conferidos, assinatura original e hashes emdocs/APK_030_CHECKS.txt; sem instalação ou publicação nesta tarefa.
 

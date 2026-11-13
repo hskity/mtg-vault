@@ -254,7 +254,12 @@ void main() {
             final reloaded = LocalCatalog(cache, folder: dir);
             await reloaded.load();
             expect(reloaded.verified, true);
-            expect(reloaded.version, 'updated');
+            expect(reloaded.packageCount, 3);
+            expect(reloaded.cards.keys, containsAll(catalog.cards.keys));
+            final persisted = jsonDecode(
+              await File('${dir.path}/active.json').readAsString(),
+            );
+            expect(jsonDecode(persisted['payload'])['version'], 'updated');
           } else {
             await expectLater(
               catalog.importPackage(

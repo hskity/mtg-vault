@@ -134,6 +134,14 @@ class LocalCatalog {
     if (mergedCards.length > 120000 || mergedRefs.length > 40000) {
       throw const FormatException('Cobertura excede o orçamento do aparelho.');
     }
+    // A newer partial set may reveal prints absent from an older full-history
+    // proof. Keep the data, but never retain a uniqueness proof that omits them.
+    for (final card in mergedCards.values) {
+      final proof = mergedProofs[card.oracleId];
+      if (proof != null && !proof.cards.containsKey(card.id)) {
+        mergedProofs.remove(card.oracleId);
+      }
+    }
     _proofs
       ..clear()
       ..addAll(mergedProofs);
@@ -245,6 +253,21 @@ class LocalCatalog {
   void adoptPrepared(LocalCatalog prepared) => _replace(prepared);
 
   Future<void> load() async {
+    final packages = <LocalCatalog>[];
+    for (final asset in [
+      'assets/catalogs/starter_017.json',
+      'assets/catalogs/star_trek_031.json',
+    ]) {
+      final data = await rootBundle.load(asset);
+      packages.add(
+        decode(
+          cache,
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          trustedCoverage: true,
+          folder: folder,
+        ),
+      );
+    }
     try {
       final file = File(path.join((await _folder()).path, 'active.json'));
       if (await file.exists() && await file.length() <= maxPackageBytes) {
@@ -255,20 +278,15 @@ class LocalCatalog {
         loaded._verified =
             proof?.body == loaded.digest &&
             proof!.expiresAt.isAfter(DateTime.now());
-        _replace(loaded);
-        return;
+        packages.add(loaded);
       }
     } catch (_) {
-      /* A corrupt update does not prevent loading the bundled base. */
+      // Preserve the bundled base when an optional installed update is corrupt.
     }
-    final data = await rootBundle.load('assets/catalogs/starter_017.json');
-    _replace(
-      decode(
-        cache,
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-        trustedCoverage: true,
-      ),
-    );
+    // Installed packages must not hide newer bundled sets. No persistent file,
+    // collection, scan draft or personal correction is rewritten by this merge.
+    packages.sort((a, b) => a.created.compareTo(b.created));
+    activatePackages(packages);
   }
 
   Future<void> importPackage(

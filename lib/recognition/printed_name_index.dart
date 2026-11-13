@@ -118,7 +118,7 @@ class PrintedNameIndex {
 
   static Future<PrintedNameIndex> _load() async {
     final bytes = await rootBundle.load(
-      'assets/catalogs/printed_names_024.json',
+      'assets/catalogs/printed_names_031.json',
     );
     return PrintedNameIndex.decode(
       jsonDecode(

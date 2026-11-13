@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../data/catalog_distribution.dart';
@@ -25,6 +26,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
   late final address = TextEditingController(text: sync.server);
   bool _busy = false, _cancel = false;
   String _status = '';
+  late final Future<Map<String, dynamic>> _snapshotInfo = rootBundle
+      .loadString('assets/catalogs/catalog_031_info.json')
+      .then((value) => jsonDecode(value) as Map<String, dynamic>);
   @override
   void dispose() {
     _cancel = true;
@@ -93,6 +97,32 @@ class _CatalogScreenState extends State<CatalogScreen> {
           const SizedBox(height: 12),
           Text(
             '${c.packageCount} pacotes consultados em conjunto · ${c.fresh ? 'verificação recente' : 'atualização recomendada'}',
+          ),
+          FutureBuilder<Map<String, dynamic>>(
+            future: _snapshotInfo,
+            builder: (context, snapshot) {
+              final info = snapshot.data;
+              if (info == null) return const SizedBox.shrink();
+              final sets = (info['sets'] as List)
+                  .where(
+                    (s) => (info['selected_sets'] as List).contains(s['code']),
+                  )
+                  .map(
+                    (s) =>
+                        '${(s['code'] as String).toUpperCase()}: ${s['downloaded_unique_ids']}',
+                  )
+                  .join(' · ');
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'Star Trek · fonte conferida em ${info['as_of']}\n'
+                  '$sets\n'
+                  '${info['english_prints_bundled']} impressões em inglês no pacote local. '
+                  'Cobertura da coleção, sem afirmar histórico completo de reimpressões. '
+                  'Promos de pré-release e idiomas ausentes na fonte permanecem pendentes.',
+                ),
+              );
+            },
           ),
           if (sync.installedBytes > 0)
             Text(

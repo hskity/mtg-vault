@@ -1,7 +1,7 @@
 name: mtg_vault
 description: Catalogação de impressões de Magic The Gathering.
 publish_to: none
-version: 0.1.30+31
+version: 0.1.31+32
 environment:
   sdk: '>=3.12.0 <4.0.0'
   flutter: '>=3.44.0'
@@ -32,5 +32,7 @@ flutter:
     - assets/branding/vault_mark.png
     - assets/fonts/Apache-2.0.txt
     - assets/catalogs/starter_017.json
-    - assets/catalogs/printed_names_024.json
+    - assets/catalogs/printed_names_031.json
+    - assets/catalogs/star_trek_031.json
+    - assets/catalogs/catalog_031_info.json
     - assets/catalogs/MTGJSON_LICENSE.txt
