@@ -1,0 +1,162 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mtg_vault/data/collection_store.dart';
+import 'package:mtg_vault/domain/collection_card.dart';
+import 'package:mtg_vault/domain/deck.dart';
+import 'package:mtg_vault/domain/deck_categorizer.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
+  group('DeckCategorizer', () {
+    test('categoriza ramp, draw, remoção, board wipe e terrenos com tipos secundários', () {
+      expect(
+        DeckCategorizer.categorize(
+          typeLine: 'Artifact',
+          oracleText: '{T}: Add {C}{C}.',
+        ),
+        ['Ramp', 'Artifacts'],
+      );
+      expect(
+        DeckCategorizer.categorize(
+          typeLine: 'Creature — Elf Druid',
+          oracleText: '{T}: Add {G}.',
+        ),
+        ['Ramp', 'Creatures'],
+      );
+      expect(
+        DeckCategorizer.categorize(
+          typeLine: 'Instant',
+          oracleText: 'Exile target creature. Its controller gains life equal to its power.',
+        ),
+        ['Removal', 'Instants'],
+      );
+      expect(
+        DeckCategorizer.categorize(
+          typeLine: 'Sorcery',
+          oracleText: 'Destroy all creatures. They cannot be regenerated.',
+        ),
+        ['Board Wipes', 'Sorceries'],
+      );
+      expect(
+        DeckCategorizer.categorize(
+          typeLine: 'Sorcery',
+          oracleText: 'You draw two cards and you lose 2 life.',
+        ),
+        ['Draw', 'Sorceries'],
+      );
+      expect(
+        DeckCategorizer.categorize(
+          typeLine: 'Basic Land — Forest',
+          oracleText: '({T}: Add {G}.)',
+        ),
+        ['Lands'],
+      );
+      expect(
+        DeckCategorizer.categorize(
+          typeLine: 'Legendary Creature — Phyrexian Angel',
+          oracleText: 'Flying, vigilance',
+          zone: DeckZone.commander,
+        ),
+        ['Commander', 'Creatures'],
+      );
+    });
+  });
+
+  group('DeckListCodec', () {
+    test('interpreta zonas, edição e categorias inline estilo Archidekt', () {
+      const sample = '''
+// Commander
+1 Atraxa, Praetors' Voice (CMM) 1 [Commander]
+
+// Mainboard
+1 Sol Ring (CMM) 410 [Ramp]
+2 Lightning Bolt #Removal
+
+// Sideboard
+1 Rest in Peace
+''';
+      final parsed = DeckListCodec.parse(sample);
+      expect(parsed.length, 4);
+      expect(parsed[0].zone, DeckZone.commander);
+      expect(parsed[0].name, "Atraxa, Praetors' Voice");
+      expect(parsed[0].category, 'Commander');
+      expect(parsed[1].zone, DeckZone.mainboard);
+      expect(parsed[1].setCode, 'cmm');
+      expect(parsed[1].collectorNumber, '410');
+      expect(parsed[1].category, 'Ramp');
+      expect(parsed[2].quantity, 2);
+      expect(parsed[2].category, 'Removal');
+      expect(parsed[3].zone, DeckZone.sideboard);
+    });
+  });
+
+  group('CollectionStore Decks', () {
+    test('cria deck, gerencia cartas, categorias múltiplas e cruza com coleção', () async {
+      final store = await CollectionStore.open(
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        await store.add(
+          CollectionCard(
+            scryfallId: 'sol-ring-1',
+            name: 'Sol Ring',
+            setName: 'Commander Masters',
+            setCode: 'cmm',
+            collectorNumber: '410',
+            language: 'en',
+            finish: CardFinish.nonfoil,
+            quantity: 2,
+            dateAdded: DateTime.utc(2026),
+          ),
+        );
+
+        final deck = await store.createDeck(
+          name: 'Atraxa Superfriends',
+          format: DeckFormat.commander,
+          tags: ['Planeswalkers', 'Ramp'],
+        );
+        expect(deck.id, isNotNull);
+
+        final added = await store.addCardToDeck(
+          DeckCard(
+            deckId: deck.id!,
+            scryfallId: 'sol-ring-1',
+            name: 'Sol Ring',
+            setCode: 'cmm',
+            collectorNumber: '410',
+            primaryCategory: 'Ramp',
+            categories: ['Ramp', 'Artifacts'],
+            colorTag: DeckCardTag.core,
+          ),
+        );
+        expect(added.quantity, 1);
+
+        // Adiciona mesma carta na mesma zona incrementa quantidade
+        final incremented = await store.addCardToDeck(
+          DeckCard(
+            deckId: deck.id!,
+            scryfallId: 'sol-ring-1',
+            name: 'Sol Ring',
+            setCode: 'cmm',
+            collectorNumber: '410',
+          ),
+        );
+        expect(incremented.quantity, 2);
+
+        final owned = await store.collectionQuantitiesByName();
+        expect(owned['sol ring'], 2);
+
+        final counts = await store.deckCardCounts();
+        expect(counts[deck.id], 2);
+
+        await store.deleteDeck(deck.id!);
+        expect(await store.decks(), isEmpty);
+        expect(await store.deckCards(deck.id!), isEmpty);
+      } finally {
+        await store.close();
+      }
+    });
+  });
+}

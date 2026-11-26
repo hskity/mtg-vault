@@ -1,5 +1,5 @@
 abstract final class CollectionSchema {
-  static const version = 5;
+  static const version = 6;
   static const createCollections =
       'CREATE TABLE collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK(length(trim(name)) > 0))';
   static const defaultCollection =
@@ -55,5 +55,39 @@ INSERT INTO collection (
 UPDATE collection SET quantity = quantity + ?, name = ?, set_name = ?,
   set_code = ?, collector_number = ?, image_uri = COALESCE(?, image_uri)
 WHERE collection_id = ? AND scryfall_id = ? AND language = ? AND finish = ? AND condition = ?
+''';
+
+  static const createDecks = '''
+CREATE TABLE decks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL CHECK(length(trim(name)) > 0),
+  format TEXT NOT NULL DEFAULT 'commander',
+  description TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  custom_categories TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)
+''';
+
+  static const createDeckCards = '''
+CREATE TABLE deck_cards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  scryfall_id TEXT NOT NULL CHECK(length(scryfall_id) > 0),
+  name TEXT NOT NULL,
+  set_code TEXT NOT NULL DEFAULT '',
+  collector_number TEXT NOT NULL DEFAULT '',
+  zone TEXT NOT NULL DEFAULT 'mainboard'
+    CHECK(zone IN ('commander', 'mainboard', 'sideboard', 'maybeboard')),
+  quantity INTEGER NOT NULL CHECK(quantity > 0),
+  primary_category TEXT NOT NULL DEFAULT 'Outros',
+  categories TEXT NOT NULL DEFAULT '[]',
+  color_tag TEXT NOT NULL DEFAULT 'none',
+  image_uri TEXT,
+  card_json TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  UNIQUE(deck_id, scryfall_id, zone)
+)
 ''';
 }

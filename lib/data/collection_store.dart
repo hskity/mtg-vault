@@ -5,6 +5,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import '../domain/collection_card.dart';
+import '../domain/deck.dart';
 import '../domain/scan_draft.dart';
 import '../domain/named_collection.dart';
 import 'collection_schema.dart';
@@ -36,6 +37,11 @@ class CollectionStore implements ApiCache {
         await db.execute(
           'CREATE INDEX collection_name ON collection(name COLLATE NOCASE)',
         );
+        await db.execute(CollectionSchema.createDecks);
+        await db.execute(CollectionSchema.createDeckCards);
+        await db.execute(
+          'CREATE INDEX deck_cards_deck ON deck_cards(deck_id, zone)',
+        );
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 4) await db.execute(CollectionSchema.createDrafts);
@@ -59,6 +65,13 @@ class CollectionStore implements ApiCache {
           await db.execute('DROP TABLE collection_old');
           await db.execute(
             'CREATE INDEX collection_name ON collection(name COLLATE NOCASE)',
+          );
+        }
+        if (oldVersion < 6) {
+          await db.execute(CollectionSchema.createDecks);
+          await db.execute(CollectionSchema.createDeckCards);
+          await db.execute(
+            'CREATE INDEX deck_cards_deck ON deck_cards(deck_id, zone)',
           );
         }
       },
@@ -262,6 +275,172 @@ class CollectionStore implements ApiCache {
   }
 
   Future<void> close() => _database.close();
+
+  // --- Decks ---
+
+  Future<List<Deck>> decks() async {
+    final rows = await _database.query('decks', orderBy: 'updated_at DESC');
+    return rows.map(Deck.fromRow).toList(growable: false);
+  }
+
+  Future<Deck?> findDeck(int id) async {
+    final rows = await _database.query(
+      'decks',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Deck.fromRow(rows.single);
+  }
+
+  Future<Deck> createDeck({
+    required String name,
+    DeckFormat format = DeckFormat.commander,
+    String description = '',
+    List<String> tags = const [],
+    List<String> customCategories = const [],
+  }) async {
+    final now = DateTime.now().toUtc();
+    final draft = Deck(
+      name: name,
+      format: format,
+      description: description,
+      tags: tags,
+      customCategories: customCategories,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final id = await _database.insert('decks', draft.toRow());
+    return draft.copyWith(id: id);
+  }
+
+  Future<void> updateDeck(Deck deck) async {
+    if (deck.id == null) {
+      throw ArgumentError('Deck sem ID para atualização.');
+    }
+    final updated = deck.copyWith(updatedAt: DateTime.now().toUtc());
+    await _database.update(
+      'decks',
+      updated.toRow()..remove('id'),
+      where: 'id = ?',
+      whereArgs: [deck.id],
+    );
+  }
+
+  Future<void> deleteDeck(int deckId) async {
+    await _database.delete('decks', where: 'id = ?', whereArgs: [deckId]);
+  }
+
+  Future<List<DeckCard>> deckCards(int deckId) async {
+    final rows = await _database.query(
+      'deck_cards',
+      where: 'deck_id = ?',
+      whereArgs: [deckId],
+      orderBy: 'name COLLATE NOCASE, id',
+    );
+    return rows.map(DeckCard.fromRow).toList(growable: false);
+  }
+
+  Future<Map<int, int>> deckCardCounts() async {
+    final rows = await _database.rawQuery(
+      "SELECT deck_id, COALESCE(SUM(quantity), 0) AS total FROM deck_cards WHERE zone IN ('commander', 'mainboard') GROUP BY deck_id",
+    );
+    return {
+      for (final row in rows) row['deck_id'] as int: row['total'] as int,
+    };
+  }
+
+  Future<DeckCard> addCardToDeck(DeckCard card) {
+    return _database.transaction((txn) async {
+      final existing = await txn.query(
+        'deck_cards',
+        where: 'deck_id = ? AND scryfall_id = ? AND zone = ?',
+        whereArgs: [card.deckId, card.scryfallId, card.zone.name],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        final current = DeckCard.fromRow(existing.single);
+        final nextQty = current.quantity + card.quantity;
+        await txn.update(
+          'deck_cards',
+          {
+            'quantity': nextQty,
+            if (card.cardJson != null) 'card_json': card.cardJson,
+            if (card.imageUri != null) 'image_uri': card.imageUri,
+          },
+          where: 'id = ?',
+          whereArgs: [current.id],
+        );
+        await txn.update(
+          'decks',
+          {'updated_at': DateTime.now().toUtc().millisecondsSinceEpoch},
+          where: 'id = ?',
+          whereArgs: [card.deckId],
+        );
+        return current.copyWith(quantity: nextQty);
+      }
+      final id = await txn.insert('deck_cards', card.toRow()..remove('id'));
+      await txn.update(
+        'decks',
+        {'updated_at': DateTime.now().toUtc().millisecondsSinceEpoch},
+        where: 'id = ?',
+        whereArgs: [card.deckId],
+      );
+      return card.copyWith(id: id);
+    });
+  }
+
+  Future<void> updateDeckCard(DeckCard card) async {
+    if (card.id == null) {
+      throw ArgumentError('DeckCard sem ID para atualização.');
+    }
+    await _database.transaction((txn) async {
+      await txn.update(
+        'deck_cards',
+        card.toRow()..remove('id'),
+        where: 'id = ?',
+        whereArgs: [card.id],
+      );
+      await txn.update(
+        'decks',
+        {'updated_at': DateTime.now().toUtc().millisecondsSinceEpoch},
+        where: 'id = ?',
+        whereArgs: [card.deckId],
+      );
+    });
+  }
+
+  Future<void> setDeckCardQuantity(int deckCardId, int quantity) async {
+    if (deckCardId < 1 || quantity < 0) {
+      throw ArgumentError('ID positivo e quantidade não negativa obrigatórios.');
+    }
+    if (quantity == 0) {
+      await _database.delete(
+        'deck_cards',
+        where: 'id = ?',
+        whereArgs: [deckCardId],
+      );
+    } else {
+      await _database.update(
+        'deck_cards',
+        {'quantity': quantity},
+        where: 'id = ?',
+        whereArgs: [deckCardId],
+      );
+    }
+  }
+
+  Future<void> removeDeckCard(int deckCardId) =>
+      setDeckCardQuantity(deckCardId, 0);
+
+  Future<Map<String, int>> collectionQuantitiesByName() async {
+    final rows = await _database.rawQuery(
+      'SELECT LOWER(name) AS key, COALESCE(SUM(quantity), 0) AS total FROM collection GROUP BY LOWER(name)',
+    );
+    return {
+      for (final row in rows) row['key'] as String: row['total'] as int,
+    };
+  }
 
   @override
   Future<CacheEntry?> readCache(String key) async {
