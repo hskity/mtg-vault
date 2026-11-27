@@ -38,6 +38,17 @@ Map<String, Object> prepareOcrFooter(Map<String, Object> input) {
     height: decoded.height - top,
   );
   region = img.grayscale(region);
+  if (input['legacy'] != true && input['invertDark'] != false) {
+    var sum = 0;
+    var count = 0;
+    for (final p in region) {
+      sum += p.r.toInt();
+      count++;
+    }
+    if (count > 0 && (sum / count) < 115) {
+      region = img.invert(region);
+    }
+  }
   region = img.normalize(region, min: 0, max: 255);
   final width = (decoded.width * 2).clamp(1, 2048);
   region = input['legacy'] == true

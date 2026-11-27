@@ -76,8 +76,9 @@ class PrintedNameIndex {
       (_names[key] ??= {})[oracle] = identity;
     }
     for (final key in _names.keys) {
-      if (key.length >= 10 && RegExp(r'^[a-z]{2}').hasMatch(key)) {
+      if (key.length >= 6 && RegExp(r'^[a-z]{2}.*[a-z]{2}$').hasMatch(key)) {
         (_prefix[key.substring(0, 2)] ??= []).add(key);
+        (_suffix[key.substring(key.length - 2)] ??= []).add(key);
       }
     }
     // Preserve exact accents only where folding would merge different cards.
@@ -93,6 +94,7 @@ class PrintedNameIndex {
     }
   }
   final Map<String, List<String>> _prefix = {};
+  final Map<String, List<String>> _suffix = {};
   final Map<String, Map<String, PrintedIdentity>> _names = {};
   final Map<String, Map<String, PrintedIdentity>> _exactNames = {};
   final Map<String, Set<String>> _titles = {};
@@ -137,10 +139,14 @@ class PrintedNameIndex {
     final exact = lookup(name);
     if (exact != null) return exact;
     final key = printedNameKey(name);
-    if (key.length < 10 || !RegExp(r'^[a-z]{2}').hasMatch(key)) return null;
+    if (key.length < 6 || !RegExp(r'^[a-z0-9]+$').hasMatch(key)) return null;
     var best = 3;
     final matches = <String, PrintedIdentity>{};
-    for (final other in _prefix[key.substring(0, 2)] ?? <String>[]) {
+    final pool = <String>{
+      if (key.length >= 2) ...?_prefix[key.substring(0, 2)],
+      if (key.length >= 2) ...?_suffix[key.substring(key.length - 2)],
+    };
+    for (final other in pool) {
       final cap = math.min(key.length, other.length) >= 14 ? 2 : 1;
       if ((key.length - other.length).abs() > cap) continue;
       var row = List<int>.generate(other.length + 1, (i) => i);
