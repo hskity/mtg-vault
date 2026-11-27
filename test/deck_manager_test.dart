@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mtg_vault/data/collection_store.dart';
+import 'package:mtg_vault/domain/card_print.dart';
 import 'package:mtg_vault/domain/collection_card.dart';
 import 'package:mtg_vault/domain/deck.dart';
 import 'package:mtg_vault/domain/deck_categorizer.dart';
 import 'package:mtg_vault/domain/external_card_resolver.dart';
+import 'package:mtg_vault/domain/scan_draft.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -234,6 +236,63 @@ Rhystic Study
       expect(entries[2].name, 'Rhystic Study');
       expect(entries[3].quantity, 4);
       expect(entries[3].name, 'Lightning Bolt');
+    });
+  });
+
+  group('Integração Scanner e Coleção -> Deck', () {
+    test('commitScanDraftsToDeck e createDeckFromCollection auto-categorizam', () async {
+      final store = await CollectionStore.open(
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final print = CardPrint({
+          'id': 'sol-ring-cmm',
+          'name': 'Sol Ring',
+          'set': 'cmm',
+          'set_name': 'Commander Masters',
+          'collector_number': '410',
+          'lang': 'en',
+          'type_line': 'Artifact',
+          'oracle_text': '{T}: Add {C}{C}.',
+          'games': ['paper'],
+          'finishes': ['nonfoil'],
+        });
+        await store.saveScanDraft(
+          ScanDraft(
+            id: 'draft-1',
+            createdAt: DateTime.utc(2026),
+            selected: print,
+          ),
+        );
+        final deck = await store.createDeck(name: 'Scan Deck');
+        final committed = await store.commitScanDraftsToDeck(deckId: deck.id!);
+        expect(committed, 1);
+        expect(await store.loadScanDrafts(), isEmpty);
+        final deckCards = await store.deckCards(deck.id!);
+        expect(deckCards.single.name, 'Sol Ring');
+        expect(deckCards.single.primaryCategory, 'Ramp');
+
+        final fromCol = await store.createDeckFromCollection(
+          name: 'Lista Pronta',
+          cards: [
+            CollectionCard(
+              scryfallId: 'bolt-m11',
+              name: 'Lightning Bolt',
+              setName: 'Magic 2011',
+              setCode: 'm11',
+              collectorNumber: '149',
+              language: 'en',
+              finish: CardFinish.nonfoil,
+              quantity: 4,
+              dateAdded: DateTime.utc(2026),
+            ),
+          ],
+        );
+        final colDeckCards = await store.deckCards(fromCol.id!);
+        expect(colDeckCards.single.quantity, 4);
+      } finally {
+        await store.close();
+      }
     });
   });
 }

@@ -13,6 +13,7 @@ import '../../domain/deck.dart';
 import '../../domain/deck_categorizer.dart';
 import '../../domain/external_card_resolver.dart';
 import '../cards/search_screen.dart';
+import '../scanner/scanner_screen.dart';
 import '../shared/card_widgets.dart';
 import 'deck_playtest_sheet.dart';
 import 'deck_stats_view.dart';
@@ -254,6 +255,12 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
               onTap: () => Navigator.pop(context, 'paste_link'),
             ),
             ListTile(
+              leading: const Icon(Icons.bolt_rounded),
+              title: const Text('Escanear cartas físicas (Scanner)'),
+              subtitle: Text('Reconhecer pela câmera e adicionar em ${currentZone.label}'),
+              onTap: () => Navigator.pop(context, 'scan_cards'),
+            ),
+            ListTile(
               leading: const Icon(Icons.document_scanner_outlined),
               title: const Text('Escanear lista por foto (OCR)'),
               subtitle: Text('Fotografar lista impressa para ${currentZone.label}'),
@@ -275,6 +282,21 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
       } else if (mounted) {
         showError(context, 'Área de transferência vazia.');
       }
+    } else if (action == 'scan_cards') {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ScannerScreen(
+            store: widget.store,
+            api: widget.api,
+            quick: true,
+            targetDeckId: _deck.id,
+            targetDeckName: _deck.name,
+            targetDeckZone: currentZone,
+          ),
+        ),
+      );
+      if (mounted) await _load();
     } else if (action == 'photo_list') {
       final entries = await Navigator.push<List<ParsedDeckEntry>>(
         context,

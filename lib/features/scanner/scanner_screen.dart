@@ -38,6 +38,7 @@ import '../../recognition/scan_telemetry.dart';
 import '../../recognition/evidence.dart';
 import '../../domain/scan_draft.dart';
 import '../../domain/card_print.dart';
+import '../../domain/deck.dart';
 import 'session_review_screen.dart';
 import '../../recognition/frame_quality.dart';
 import '../../recognition/printed_name_index.dart';
@@ -69,11 +70,17 @@ class ScannerScreen extends StatefulWidget {
     required this.api,
     this.quick = false,
     this.ocr,
+    this.targetDeckId,
+    this.targetDeckName,
+    this.targetDeckZone = DeckZone.mainboard,
   });
   final CollectionStore store;
   final ScryfallClient api;
   final bool quick;
   final OcrService? ocr;
+  final int? targetDeckId;
+  final String? targetDeckName;
+  final DeckZone targetDeckZone;
   @override
   State<ScannerScreen> createState() => _ScannerScreenState();
 }
@@ -729,6 +736,9 @@ class _ScannerScreenState extends State<ScannerScreen>
             editDraftId: editLast && _drafts.isNotEmpty
                 ? _drafts.last.id
                 : null,
+            targetDeckId: widget.targetDeckId,
+            targetDeckName: widget.targetDeckName,
+            targetDeckZone: widget.targetDeckZone,
           ),
         ),
       );

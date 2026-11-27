@@ -10,10 +10,12 @@ import '../../recognition/scan_telemetry.dart';
 import '../../recognition/print_resolver.dart';
 import '../../recognition/printed_name_index.dart';
 import '../collection/collection_picker.dart';
+import '../decks/deck_picker.dart';
 import '../../data/official_images.dart';
 import '../../data/collection_store.dart';
 import '../../data/scryfall_client.dart';
 import '../../domain/card_print.dart';
+import '../../domain/deck.dart';
 import '../../domain/scan_draft.dart';
 import '../../domain/collection_card.dart';
 import '../cards/search_screen.dart';
@@ -26,11 +28,17 @@ class SessionReviewScreen extends StatefulWidget {
     required this.api,
     required this.drafts,
     this.editDraftId,
+    this.targetDeckId,
+    this.targetDeckName,
+    this.targetDeckZone = DeckZone.mainboard,
   });
   final CollectionStore store;
   final ScryfallClient api;
   final List<ScanDraft> drafts;
   final String? editDraftId;
+  final int? targetDeckId;
+  final String? targetDeckName;
+  final DeckZone targetDeckZone;
   @override
   State<SessionReviewScreen> createState() => _SessionReviewScreenState();
 }
@@ -639,6 +647,53 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
     if (_busy || _drafts.isEmpty || _drafts.any((d) => !d.ready)) return;
     setState(() => _busy = true);
     try {
+      if (widget.targetDeckId != null) {
+        final count = await widget.store.commitScanDraftsToDeck(
+          deckId: widget.targetDeckId!,
+          zone: widget.targetDeckZone,
+        );
+        ScanTelemetry.emit('review_commit_done', {'count': count});
+        OfficialImages.prefetch(_drafts.map((d) => d.selected?.thumbnailUri));
+        if (mounted) Navigator.pop(context, count);
+        return;
+      }
+
+      final mode = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.collections_bookmark_outlined),
+                title: const Text('Salvar em uma Coleção'),
+                onTap: () => Navigator.pop(context, 'collection'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.style_outlined),
+                title: const Text('Adicionar ou criar um Deck'),
+                subtitle: const Text('Auto-categoriza estilo Archidekt'),
+                onTap: () => Navigator.pop(context, 'deck'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (mode == null || !mounted) return;
+
+      if (mode == 'deck') {
+        final deck = await chooseOrCreateDeck(context, widget.store);
+        if (deck == null || !mounted) return;
+        final count = await widget.store.commitScanDraftsToDeck(
+          deckId: deck.id!,
+        );
+        ScanTelemetry.emit('review_commit_done', {'count': count});
+        OfficialImages.prefetch(_drafts.map((d) => d.selected?.thumbnailUri));
+        if (mounted) Navigator.pop(context, count);
+        return;
+      }
+
       final destination = await chooseCollection(context, widget.store);
       if (destination == null || !mounted) return;
       final count = await widget.store.commitScanDrafts(

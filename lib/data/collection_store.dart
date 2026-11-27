@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../domain/collection_card.dart';
 import '../domain/deck.dart';
+import '../domain/deck_categorizer.dart';
 import '../domain/scan_draft.dart';
 import '../domain/named_collection.dart';
 import 'collection_schema.dart';
@@ -440,6 +441,133 @@ class CollectionStore implements ApiCache {
     return {
       for (final row in rows) row['key'] as String: row['total'] as int,
     };
+  }
+
+  /// Confirma leituras pendentes do scanner diretamente em um deck, auto-categorizando.
+  Future<int> commitScanDraftsToDeck({
+    required int deckId,
+    DeckZone zone = DeckZone.mainboard,
+  }) => _database.transaction((txn) async {
+    final drafts = (await txn.query(
+      'scan_drafts',
+      orderBy: 'id',
+    )).map(ScanDraft.fromRow).toList();
+    var count = 0;
+    for (final draft in drafts) {
+      final selected = draft.selected;
+      if (selected == null) continue;
+      final cats = DeckCategorizer.categorize(
+        typeLine: selected.typeLine,
+        oracleText: selected.oracleText,
+        zone: zone,
+      );
+      await _addCardToDeckTxn(
+        txn,
+        DeckCard(
+          deckId: deckId,
+          scryfallId: selected.id,
+          name: selected.displayName,
+          setCode: selected.setCode,
+          collectorNumber: selected.collectorNumber,
+          zone: zone,
+          primaryCategory: cats.first,
+          categories: cats,
+          imageUri: selected.imageUri,
+          cardJson: jsonEncode(selected.raw),
+        ),
+      );
+      count += 1;
+    }
+    await txn.delete('scan_drafts');
+    return count;
+  });
+
+  Future<int> addCollectionCardsToDeck({
+    required int deckId,
+    required List<CollectionCard> cards,
+    DeckZone zone = DeckZone.mainboard,
+  }) => _database.transaction((txn) async {
+    var added = 0;
+    for (final card in cards) {
+      final oracleText =
+          card.metadata['oracle_text'] as String? ??
+          (card.metadata['card_faces'] as List? ?? [])
+              .map((f) => f['oracle_text'] as String? ?? '')
+              .join('\n');
+      final cats = DeckCategorizer.categorize(
+        typeLine: card.typeLine,
+        oracleText: oracleText,
+        zone: zone,
+      );
+      await _addCardToDeckTxn(
+        txn,
+        DeckCard(
+          deckId: deckId,
+          scryfallId: card.scryfallId,
+          name: card.name,
+          setCode: card.setCode,
+          collectorNumber: card.collectorNumber,
+          zone: zone,
+          quantity: card.quantity,
+          primaryCategory: cats.first,
+          categories: cats,
+          imageUri: card.imageUri,
+          cardJson: card.cardJson,
+        ),
+      );
+      added += card.quantity;
+    }
+    return added;
+  });
+
+  Future<Deck> createDeckFromCollection({
+    required String name,
+    DeckFormat format = DeckFormat.commander,
+    required List<CollectionCard> cards,
+  }) async {
+    final deck = await createDeck(name: name, format: format);
+    if (cards.isNotEmpty) {
+      await addCollectionCardsToDeck(deckId: deck.id!, cards: cards);
+    }
+    return deck;
+  }
+
+  Future<DeckCard> _addCardToDeckTxn(Transaction txn, DeckCard card) async {
+    final existing = await txn.query(
+      'deck_cards',
+      where: 'deck_id = ? AND scryfall_id = ? AND zone = ?',
+      whereArgs: [card.deckId, card.scryfallId, card.zone.name],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      final current = DeckCard.fromRow(existing.single);
+      final nextQty = current.quantity + card.quantity;
+      await txn.update(
+        'deck_cards',
+        {
+          'quantity': nextQty,
+          if (card.cardJson != null) 'card_json': card.cardJson,
+          if (card.imageUri != null) 'image_uri': card.imageUri,
+        },
+        where: 'id = ?',
+        whereArgs: [current.id],
+      );
+      await txn.update(
+        'decks',
+        {'updated_at': DateTime.now().toUtc().millisecondsSinceEpoch},
+        where: 'id = ?',
+        whereArgs: [card.deckId],
+      );
+      return current.copyWith(quantity: nextQty);
+    }
+    final id = await txn.insert('deck_cards', card.toRow()..remove('id'));
+    await txn.update(
+      'decks',
+      {'updated_at': DateTime.now().toUtc().millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: [card.deckId],
+    );
+    return card.copyWith(id: id);
   }
 
   @override

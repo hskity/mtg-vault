@@ -8,6 +8,7 @@ import '../../data/collection_store.dart';
 import '../../data/scryfall_client.dart';
 import '../../domain/collection_card.dart';
 import '../cards/search_screen.dart';
+import '../decks/deck_picker.dart';
 import '../shared/card_widgets.dart';
 
 class CollectionScreen extends StatefulWidget {
@@ -333,6 +334,32 @@ class _CollectionScreenState extends State<CollectionScreen> {
                             .name,
                   widget.api,
                 );
+              } else if (action == 'to_deck') {
+                final visible = _visible;
+                if (visible.isEmpty) {
+                  showError(context, 'Nenhuma carta visível para enviar.');
+                  return;
+                }
+                final deck = await chooseOrCreateDeck(
+                  context,
+                  widget.store,
+                  title: 'Enviar ${visible.length} registros para qual deck?',
+                );
+                if (deck != null && mounted) {
+                  final added = await widget.store.addCollectionCardsToDeck(
+                    deckId: deck.id!,
+                    cards: visible,
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          '$added cartas enviadas para "${deck.name}".',
+                        ),
+                      ),
+                    );
+                  }
+                }
               } else {
                 final created = await createNamedCollection(
                   context,
@@ -349,6 +376,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 value: 'export',
                 enabled: !_loading && _error == null && _cards.isNotEmpty,
                 child: const Text('Exportar CSV'),
+              ),
+              PopupMenuItem(
+                value: 'to_deck',
+                enabled: !_loading && _error == null && _visible.isNotEmpty,
+                child: const Text('Enviar para Deck / Criar Deck'),
               ),
               const PopupMenuItem(value: 'create', child: Text('Nova coleção')),
             ],
