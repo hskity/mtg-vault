@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 import '../domain/collection_card.dart';
 import '../domain/deck.dart';
 import '../domain/deck_categorizer.dart';
+import '../domain/match_record.dart';
 import '../domain/scan_draft.dart';
 import '../domain/named_collection.dart';
 import 'collection_schema.dart';
@@ -43,6 +44,8 @@ class CollectionStore implements ApiCache {
         await db.execute(
           'CREATE INDEX deck_cards_deck ON deck_cards(deck_id, zone)',
         );
+        await db.execute(CollectionSchema.createDeckRevisions);
+        await db.execute(CollectionSchema.createMatches);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 4) await db.execute(CollectionSchema.createDrafts);
@@ -74,6 +77,10 @@ class CollectionStore implements ApiCache {
           await db.execute(
             'CREATE INDEX deck_cards_deck ON deck_cards(deck_id, zone)',
           );
+        }
+        if (oldVersion < 7) {
+          await db.execute(CollectionSchema.createDeckRevisions);
+          await db.execute(CollectionSchema.createMatches);
         }
       },
     );
@@ -691,6 +698,208 @@ class CollectionStore implements ApiCache {
             'note': c['note'] as String? ?? '',
           });
         }
+        imported += 1;
+      }
+      return imported;
+    });
+  }
+
+  // --- Revisões de Deck & Histórico de Partidas ---
+
+  /// Obtém ou cria a edição deduplicada (por deck_hash) do deck atual.
+  Future<DeckRevision> ensureDeckRevision(int deckId) async {
+    final deck = await findDeck(deckId);
+    if (deck == null) {
+      throw StateError('Deck não encontrado.');
+    }
+    final cards = await deckCards(deckId);
+    final compact = DeckRevision.compactCardsText(cards);
+    final hash = DeckRevision.computeHash(compact);
+
+    final existing = await _database.query(
+      'deck_revisions',
+      where: 'deck_id = ? AND deck_hash = ?',
+      whereArgs: [deckId, hash],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      return DeckRevision.fromRow(existing.single);
+    }
+
+    final now = DateTime.now().toUtc();
+    final draft = DeckRevision(
+      deckId: deckId,
+      deckName: deck.name,
+      format: deck.format,
+      deckHash: hash,
+      cardsText: compact,
+      createdAt: now,
+    );
+    final id = await _database.insert('deck_revisions', draft.toRow());
+    return DeckRevision(
+      id: id,
+      deckId: draft.deckId,
+      deckName: draft.deckName,
+      format: draft.format,
+      deckHash: draft.deckHash,
+      cardsText: draft.cardsText,
+      createdAt: draft.createdAt,
+    );
+  }
+
+  Future<DeckRevision?> findRevision(int id) async {
+    final rows = await _database.query(
+      'deck_revisions',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : DeckRevision.fromRow(rows.single);
+  }
+
+  Future<List<DeckRevision>> deckRevisions({int? deckId}) async {
+    final rows = await _database.query(
+      'deck_revisions',
+      where: deckId == null ? null : 'deck_id = ?',
+      whereArgs: deckId == null ? null : [deckId],
+      orderBy: 'created_at DESC, id DESC',
+    );
+    return rows.map(DeckRevision.fromRow).toList(growable: false);
+  }
+
+  Future<MatchRecord> saveMatch(MatchRecord match) async {
+    final now = DateTime.now().toUtc();
+    final clean = match.copyWith(updatedAt: now);
+    if (clean.id == null) {
+      final id = await _database.insert('matches', clean.toRow());
+      return clean.copyWith(id: id);
+    }
+    await _database.update(
+      'matches',
+      clean.toRow()..remove('id'),
+      where: 'id = ?',
+      whereArgs: [clean.id],
+    );
+    return clean;
+  }
+
+  Future<List<MatchRecord>> matches() async {
+    final rows = await _database.query(
+      'matches',
+      orderBy: 'played_at DESC, id DESC',
+    );
+    return rows.map(MatchRecord.fromRow).toList(growable: false);
+  }
+
+  Future<void> deleteMatch(int id) async {
+    await _database.delete('matches', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<Map<String, dynamic>> exportHistorySnapshot() async {
+    final revs = await deckRevisions();
+    final allMatches = await matches();
+    return {
+      'version': 1,
+      'exported_at': DateTime.now().toUtc().millisecondsSinceEpoch,
+      'revisions': [
+        for (final r in revs)
+          {
+            'deck_name': r.deckName,
+            'format': r.format.name,
+            'deck_hash': r.deckHash,
+            'cards_text': r.cardsText,
+            'created_at': r.createdAt.toUtc().millisecondsSinceEpoch,
+          },
+      ],
+      'matches': [
+        for (final m in allMatches)
+          {
+            'played_at': m.playedAt.toUtc().millisecondsSinceEpoch,
+            'duration_seconds': m.durationSeconds,
+            'winner_name': m.winnerName,
+            'win_type': m.winType.name,
+            'player_count': m.playerCount,
+            'participants': [for (final p in m.participants) p.toJson()],
+            'notes': m.notes,
+            'updated_at': m.updatedAt.toUtc().millisecondsSinceEpoch,
+            'revision_hash': m.revisionId == null
+                ? null
+                : revs
+                      .where((r) => r.id == m.revisionId)
+                      .map((r) => r.deckHash)
+                      .firstOrNull,
+          },
+      ],
+    };
+  }
+
+  Future<int> importHistorySnapshot(Map<String, dynamic> snapshot) {
+    final rawRevs = snapshot['revisions'] as List? ?? const [];
+    final rawMatches = snapshot['matches'] as List? ?? const [];
+    return _database.transaction((txn) async {
+      final hashToRevId = <String, int>{};
+      for (final item in rawRevs) {
+        if (item is! Map) continue;
+        final map = item.cast<String, dynamic>();
+        final hash = map['deck_hash'] as String? ?? '';
+        final deckName = map['deck_name'] as String? ?? '';
+        if (hash.isEmpty || deckName.isEmpty) continue;
+        final existing = await txn.query(
+          'deck_revisions',
+          where: 'deck_hash = ?',
+          whereArgs: [hash],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) {
+          hashToRevId[hash] = existing.first['id'] as int;
+        } else {
+          final deckRows = await txn.query(
+            'decks',
+            where: 'name = ? COLLATE NOCASE',
+            whereArgs: [deckName],
+            limit: 1,
+          );
+          final id = await txn.insert('deck_revisions', {
+            'deck_id': deckRows.isEmpty ? null : deckRows.first['id'] as int,
+            'deck_name': deckName,
+            'format': map['format'] as String? ?? 'commander',
+            'deck_hash': hash,
+            'cards_text': map['cards_text'] as String? ?? '',
+            'created_at':
+                (map['created_at'] as num?)?.toInt() ??
+                DateTime.now().toUtc().millisecondsSinceEpoch,
+          });
+          hashToRevId[hash] = id;
+        }
+      }
+
+      var imported = 0;
+      for (final item in rawMatches) {
+        if (item is! Map) continue;
+        final m = item.cast<String, dynamic>();
+        final playedAt = (m['played_at'] as num?)?.toInt();
+        if (playedAt == null) continue;
+        final existing = await txn.query(
+          'matches',
+          where: 'played_at = ?',
+          whereArgs: [playedAt],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) continue;
+        final revHash = m['revision_hash'] as String?;
+        await txn.insert('matches', {
+          'revision_id': revHash == null ? null : hashToRevId[revHash],
+          'played_at': playedAt,
+          'duration_seconds': (m['duration_seconds'] as num?)?.toInt() ?? 0,
+          'winner_name': m['winner_name'] as String? ?? '',
+          'win_type': m['win_type'] as String? ?? 'combat',
+          'player_count': (m['player_count'] as num?)?.toInt() ?? 4,
+          'participants': jsonEncode(m['participants'] ?? const []),
+          'notes': m['notes'] as String? ?? '',
+          'updated_at':
+              (m['updated_at'] as num?)?.toInt() ??
+              DateTime.now().toUtc().millisecondsSinceEpoch,
+        });
         imported += 1;
       }
       return imported;

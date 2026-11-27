@@ -6,6 +6,7 @@ import '../../data/scryfall_client.dart';
 import '../collection/collection_screen.dart';
 import '../decks/decks_screen.dart';
 import '../life_counter/life_counter_screen.dart';
+import '../matches/match_history_screen.dart';
 import '../scanner/scanner_screen.dart';
 import '../sync/sync_screen.dart';
 
@@ -103,7 +104,19 @@ class HomeScreen extends StatelessWidget {
                   onTap: () => Navigator.push<void>(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => const LifeCounterScreen(),
+                      builder: (_) => LifeCounterScreen(store: store),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _HomeAction(
+                  title: 'Histórico de partidas',
+                  subtitle: 'Vitórias, edições dos decks e comparações.',
+                  icon: Icons.emoji_events_outlined,
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MatchHistoryScreen(store: store),
                     ),
                   ),
                 ),

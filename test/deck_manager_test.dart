@@ -6,7 +6,9 @@ import 'package:mtg_vault/domain/card_print.dart';
 import 'package:mtg_vault/domain/collection_card.dart';
 import 'package:mtg_vault/domain/deck.dart';
 import 'package:mtg_vault/domain/deck_categorizer.dart';
+import 'package:mtg_vault/domain/deck_url_importer.dart';
 import 'package:mtg_vault/domain/external_card_resolver.dart';
+import 'package:mtg_vault/domain/match_record.dart';
 import 'package:mtg_vault/domain/scan_draft.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -314,6 +316,101 @@ Rhystic Study
       } finally {
         await store.close();
       }
+    });
+  });
+
+  group('Edições de Deck, Histórico de Partidas e Archidekt URL', () {
+    test('deduplica edição por hash, calcula diff e vincula partida', () async {
+      final store = await CollectionStore.open(
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final deck = await store.createDeck(name: 'Atraxa V1');
+        await store.addCardToDeck(
+          DeckCard(
+            deckId: deck.id!,
+            scryfallId: 'sol-ring',
+            name: 'Sol Ring',
+            setCode: 'cmm',
+            collectorNumber: '410',
+            primaryCategory: 'Ramp',
+          ),
+        );
+
+        final rev1a = await store.ensureDeckRevision(deck.id!);
+        final rev1b = await store.ensureDeckRevision(deck.id!);
+        expect(rev1a.id, rev1b.id);
+        expect(rev1a.deckHash, rev1b.deckHash);
+
+        final match = await store.saveMatch(
+          MatchRecord(
+            deckId: deck.id,
+            revisionId: rev1a.id,
+            playedAt: DateTime.utc(2026, 11, 27),
+            durationSeconds: 2400,
+            winnerName: 'skity',
+            winType: WinType.combo,
+            playerCount: 4,
+            participants: const [
+              MatchParticipant(
+                name: 'skity',
+                commander: 'Atraxa',
+                isWinner: true,
+                isSelf: true,
+              ),
+            ],
+            updatedAt: DateTime.utc(2026, 11, 27),
+          ),
+        );
+        expect(match.id, isNotNull);
+
+        await store.addCardToDeck(
+          DeckCard(
+            deckId: deck.id!,
+            scryfallId: 'arcane-signet',
+            name: 'Arcane Signet',
+            setCode: 'cmm',
+            collectorNumber: '367',
+            primaryCategory: 'Ramp',
+          ),
+        );
+        final rev2 = await store.ensureDeckRevision(deck.id!);
+        expect(rev2.id, isNot(rev1a.id));
+
+        final diff = DeckRevision.diff(rev1a.cardsText, rev2.cardsText);
+        expect(diff.added, ['+1 Arcane Signet']);
+        expect(diff.removed, isEmpty);
+
+        final histSnap = await store.exportHistorySnapshot();
+        expect((histSnap['revisions'] as List).length, 2);
+        expect((histSnap['matches'] as List).length, 1);
+      } finally {
+        await store.close();
+      }
+    });
+
+    test('parseArchidektJson lê cartas, quantidades e categorias', () {
+      const sample = '''
+{
+  "cards": [
+    {
+      "quantity": 1,
+      "categories": ["Ramp", "Artifact"],
+      "card": {
+        "uid": "uuid-sol",
+        "collectorNumber": "410",
+        "edition": {"editioncode": "CMM"},
+        "oracleCard": {"name": "Sol Ring"}
+      }
+    }
+  ]
+}
+''';
+      final parsed = DeckUrlImporter.parseArchidektJson(sample);
+      expect(parsed.length, 1);
+      expect(parsed.single.name, 'Sol Ring');
+      expect(parsed.single.setCode, 'cmm');
+      expect(parsed.single.categories, ['Ramp', 'Artifact']);
     });
   });
 }

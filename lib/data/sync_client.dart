@@ -145,6 +145,17 @@ class SyncClient {
         body['error'] as String? ?? 'Erro ao enviar decks (${response.statusCode}).',
       );
     }
+    final historySnapshot = await store.exportHistorySnapshot();
+    await _client
+        .put(
+          Uri.parse('${session.serverUrl}/sync/history'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ${session.token}',
+          },
+          body: jsonEncode(historySnapshot),
+        )
+        .timeout(const Duration(seconds: 20));
     await _saveSession(
       SyncSession(
         serverUrl: session.serverUrl,
@@ -171,6 +182,17 @@ class SyncClient {
     }
     final snapshot = _decodeMap(response.body);
     final count = await store.importDecksSnapshot(snapshot);
+    try {
+      final histRes = await _client
+          .get(
+            Uri.parse('${session.serverUrl}/sync/history'),
+            headers: {'Authorization': 'Bearer ${session.token}'},
+          )
+          .timeout(const Duration(seconds: 20));
+      if (histRes.statusCode >= 200 && histRes.statusCode < 300) {
+        await store.importHistorySnapshot(_decodeMap(histRes.body));
+      }
+    } catch (_) {}
     await _saveSession(
       SyncSession(
         serverUrl: session.serverUrl,

@@ -1,5 +1,5 @@
 abstract final class CollectionSchema {
-  static const version = 6;
+  static const version = 7;
   static const createCollections =
       'CREATE TABLE collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK(length(trim(name)) > 0))';
   static const defaultCollection =
@@ -88,6 +88,35 @@ CREATE TABLE deck_cards (
   card_json TEXT,
   note TEXT NOT NULL DEFAULT '',
   UNIQUE(deck_id, scryfall_id, zone)
+)
+''';
+
+  static const createDeckRevisions = '''
+CREATE TABLE deck_revisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  deck_id INTEGER REFERENCES decks(id) ON DELETE SET NULL,
+  deck_name TEXT NOT NULL,
+  format TEXT NOT NULL DEFAULT 'commander',
+  deck_hash TEXT NOT NULL,
+  cards_text TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(deck_id, deck_hash)
+)
+''';
+
+  static const createMatches = '''
+CREATE TABLE matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  deck_id INTEGER REFERENCES decks(id) ON DELETE SET NULL,
+  revision_id INTEGER REFERENCES deck_revisions(id) ON DELETE SET NULL,
+  played_at INTEGER NOT NULL,
+  duration_seconds INTEGER NOT NULL DEFAULT 0,
+  winner_name TEXT NOT NULL DEFAULT '',
+  win_type TEXT NOT NULL DEFAULT 'combat',
+  player_count INTEGER NOT NULL DEFAULT 4,
+  participants TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
 )
 ''';
 }

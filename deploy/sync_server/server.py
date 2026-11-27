@@ -40,6 +40,15 @@ def init_db() -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS history_snapshots (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            body TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        )
+        """
+    )
     conn.commit()
     return conn
 
@@ -142,6 +151,20 @@ class SyncHandler(BaseHTTPRequestHandler):
                 return
             self._send(200, json.loads(row[0]))
             return
+        if self.path == "/sync/history":
+            claims = self._auth_user()
+            if not claims:
+                self._send(401, {"error": "Não autorizado."})
+                return
+            row = DB.execute(
+                "SELECT body FROM history_snapshots WHERE user_id = ?",
+                (claims["uid"],),
+            ).fetchone()
+            if not row:
+                self._send(200, {"version": 1, "revisions": [], "matches": []})
+                return
+            self._send(200, json.loads(row[0]))
+            return
         self._send(404, {"error": "Rota não encontrada."})
 
     def do_POST(self) -> None:
@@ -219,7 +242,7 @@ class SyncHandler(BaseHTTPRequestHandler):
         self._send(404, {"error": "Rota não encontrada."})
 
     def do_PUT(self) -> None:
-        if self.path != "/sync/decks":
+        if self.path not in ("/sync/decks", "/sync/history"):
             self._send(404, {"error": "Rota não encontrada."})
             return
         claims = self._auth_user()
@@ -227,6 +250,21 @@ class SyncHandler(BaseHTTPRequestHandler):
             self._send(401, {"error": "Não autorizado."})
             return
         data = self._read_json()
+        if self.path == "/sync/history":
+            if not data or "matches" not in data:
+                self._send(400, {"error": "Snapshot de histórico inválido."})
+                return
+            DB.execute(
+                """
+                INSERT INTO history_snapshots (user_id, body, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at
+                """,
+                (claims["uid"], json.dumps(data), int(time.time())),
+            )
+            DB.commit()
+            self._send(200, {"ok": True, "matches": len(data.get("matches", []))})
+            return
         if not data or "decks" not in data:
             self._send(400, {"error": "Snapshot inválido."})
             return

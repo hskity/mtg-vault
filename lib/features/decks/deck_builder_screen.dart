@@ -11,6 +11,7 @@ import '../../domain/card_print.dart';
 import '../../domain/collection_card.dart';
 import '../../domain/deck.dart';
 import '../../domain/deck_categorizer.dart';
+import '../../domain/deck_url_importer.dart';
 import '../../domain/external_card_resolver.dart';
 import '../cards/search_screen.dart';
 import '../scanner/scanner_screen.dart';
@@ -860,6 +861,12 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
               onTap: () => Navigator.pop(context, 'import'),
             ),
             ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('Importar por link (Archidekt)'),
+              subtitle: const Text('Cole a URL do deck para importar com categorias'),
+              onTap: () => Navigator.pop(context, 'import_url'),
+            ),
+            ListTile(
               leading: const Icon(Icons.copy),
               title: const Text('Copiar lista com categorias'),
               subtitle: const Text('Compatível com Archidekt'),
@@ -876,6 +883,53 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
       ),
     );
     if (!mounted || action == null) return;
+    if (action == 'import_url') {
+      final urlController = TextEditingController();
+      final url = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Importar deck por link'),
+          content: TextField(
+            controller: urlController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'URL do deck',
+              hintText: 'https://archidekt.com/decks/123456/...',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, urlController.text.trim()),
+              child: const Text('Importar'),
+            ),
+          ],
+        ),
+      );
+      urlController.dispose();
+      if (url == null || url.isEmpty || !mounted) return;
+      try {
+        setState(() => _loading = true);
+        final entries = await DeckUrlImporter.fetchFromUrl(url);
+        if (entries.isEmpty) {
+          if (mounted) {
+            setState(() => _loading = false);
+            showError(context, 'Nenhuma carta encontrada neste link.');
+          }
+          return;
+        }
+        await _importParsedEntries(entries);
+      } catch (error) {
+        if (mounted) {
+          setState(() => _loading = false);
+          showError(context, error);
+        }
+      }
+      return;
+    }
     if (action == 'export_cats' || action == 'export_plain') {
       final text = DeckListCodec.exportText(
         _deck,

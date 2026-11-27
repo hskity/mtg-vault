@@ -4,6 +4,9 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../core/app_theme.dart';
+import '../../data/collection_store.dart';
+import '../../domain/deck.dart';
+import '../../domain/match_record.dart';
 import '../../recognition/screen_awake.dart';
 
 enum TableLayoutMode {
@@ -16,7 +19,8 @@ enum TableLayoutMode {
 }
 
 class LifeCounterScreen extends StatefulWidget {
-  const LifeCounterScreen({super.key});
+  const LifeCounterScreen({super.key, this.store});
+  final CollectionStore? store;
 
   @override
   State<LifeCounterScreen> createState() => _LifeCounterScreenState();
@@ -39,6 +43,8 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
   int? _startingPlayer;
   int? _rouletteIndex;
   bool _rollingFirst = false;
+  bool _promptedEnd = false;
+  DateTime _matchStartedAt = DateTime.now().toUtc();
   late List<_PlayerState> _players;
   final _random = Random();
 
@@ -63,6 +69,8 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
     _monarchIndex = null;
     _startingPlayer = null;
     _rouletteIndex = null;
+    _promptedEnd = false;
+    _matchStartedAt = DateTime.now().toUtc();
     _players = List.generate(
       _playerCount,
       (i) => _PlayerState(
@@ -88,6 +96,206 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
         }
       });
     });
+    _checkAutoMatchEnd();
+  }
+
+  bool _isLethal(_PlayerState p) {
+    final maxCmdr = [
+      ...p.commanderDamage.values,
+      ...p.partnerDamage.values,
+    ].fold<int>(0, (a, b) => a > b ? a : b);
+    return p.life <= 0 || p.poison >= 10 || maxCmdr >= 21;
+  }
+
+  void _checkAutoMatchEnd() {
+    if (_promptedEnd || widget.store == null) return;
+    final alive = [
+      for (var i = 0; i < _players.length; i++)
+        if (!_isLethal(_players[i])) i,
+    ];
+    if (alive.length == 1 && _players.length >= 2) {
+      _promptedEnd = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 6),
+            content: Text(
+              'Partida finalizada! ${_players[alive.single].name} venceu. Deseja salvar?',
+            ),
+            action: SnackBarAction(
+              label: 'Salvar partida',
+              onPressed: () => _openSaveMatchSheet(suggestedWinner: alive.single),
+            ),
+          ),
+        );
+      });
+    }
+  }
+
+  Future<void> _openSaveMatchSheet({int? suggestedWinner}) async {
+    final store = widget.store;
+    if (store == null) return;
+    final decks = await store.decks();
+    if (!mounted) return;
+
+    var winnerIndex = suggestedWinner ?? 0;
+    var winType = WinType.combat;
+    Deck? selectedDeck = decks.firstOrNull;
+    final notes = TextEditingController();
+    final commanders = [for (var i = 0; i < _players.length; i++) ''];
+    var saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Salvar partida no histórico',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int>(
+                    initialValue: winnerIndex,
+                    decoration: const InputDecoration(labelText: 'Vencedor'),
+                    items: [
+                      for (var i = 0; i < _players.length; i++)
+                        DropdownMenuItem(
+                          value: i,
+                          child: Text(_players[i].name),
+                        ),
+                    ],
+                    onChanged: (v) => update(() => winnerIndex = v!),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('Tipo de vitória'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final wt in WinType.values)
+                        ChoiceChip(
+                          label: Text(wt.label),
+                          selected: winType == wt,
+                          onSelected: (_) => update(() => winType = wt),
+                        ),
+                    ],
+                  ),
+                  if (decks.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int?>(
+                      initialValue: selectedDeck?.id,
+                      decoration: const InputDecoration(
+                        labelText: 'Seu deck (salva edição vinculada)',
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('Não vincular deck'),
+                        ),
+                        for (final d in decks)
+                          DropdownMenuItem<int?>(
+                            value: d.id,
+                            child: Text(d.name),
+                          ),
+                      ],
+                      onChanged: (id) => update(
+                        () => selectedDeck = id == null
+                            ? null
+                            : decks.firstWhere((d) => d.id == id),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < _players.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: TextField(
+                        decoration: InputDecoration(
+                          labelText: 'Comandante de ${_players[i].name} (opcional)',
+                          isDense: true,
+                        ),
+                        onChanged: (v) => commanders[i] = v.trim(),
+                      ),
+                    ),
+                  TextField(
+                    controller: notes,
+                    decoration: const InputDecoration(
+                      labelText: 'Nota da partida (opcional)',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            update(() => saving = true);
+                            final rev = selectedDeck == null
+                                ? null
+                                : await store.ensureDeckRevision(
+                                    selectedDeck!.id!,
+                                  );
+                            final now = DateTime.now().toUtc();
+                            final duration = now
+                                .difference(_matchStartedAt)
+                                .inSeconds
+                                .clamp(0, 86400);
+                            await store.saveMatch(
+                              MatchRecord(
+                                deckId: selectedDeck?.id,
+                                revisionId: rev?.id,
+                                playedAt: now,
+                                durationSeconds: duration,
+                                winnerName: winType == WinType.draw
+                                    ? ''
+                                    : _players[winnerIndex].name,
+                                winType: winType,
+                                playerCount: _players.length,
+                                participants: [
+                                  for (var i = 0; i < _players.length; i++)
+                                    MatchParticipant(
+                                      name: _players[i].name,
+                                      commander: commanders[i],
+                                      deckName: i == 0 && selectedDeck != null
+                                          ? selectedDeck!.name
+                                          : '',
+                                      isWinner: winType != WinType.draw &&
+                                          i == winnerIndex,
+                                      isSelf: i == 0,
+                                    ),
+                                ],
+                                notes: notes.text.trim(),
+                                updatedAt: now,
+                              ),
+                            );
+                            if (context.mounted) {
+                              Navigator.pop(context);
+                              _showBanner('Partida salva no histórico!');
+                            }
+                          },
+                    child: const Text('Salvar partida'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    notes.dispose();
   }
 
   Future<void> _animateFirstPlayer() async {
@@ -163,6 +371,12 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
                 title: const Text('Reiniciar partida'),
                 onTap: () => Navigator.pop(context, 'reset'),
               ),
+              if (widget.store != null)
+                ListTile(
+                  leading: const Icon(Icons.emoji_events_outlined),
+                  title: const Text('Encerrar e salvar partida'),
+                  onTap: () => Navigator.pop(context, 'save_match'),
+                ),
             ],
           ),
         ),
@@ -194,6 +408,8 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
         });
       case 'reset':
         _resetGame();
+      case 'save_match':
+        await _openSaveMatchSheet();
     }
   }
 
