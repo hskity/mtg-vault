@@ -1,0 +1,15 @@
+name: mtg-vault-sync
+services:
+  mtg-vault-sync:
+    build: .
+    container_name: mtg-vault-sync
+    restart: unless-stopped
+    ports:
+      - "192.168.15.4:8090:8090"
+    environment:
+      - SYNC_SECRET=troque-por-uma-chave-secreta-longa
+      - ALLOW_REGISTRATION=true
+      - SYNC_DB_PATH=/data/mtg_sync.db
+    volumes:
+      - /DATA/AppData/mtg-vault-sync:/data
+    mem_limit: 128m

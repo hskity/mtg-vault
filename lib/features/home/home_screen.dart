@@ -7,6 +7,7 @@ import '../collection/collection_screen.dart';
 import '../decks/decks_screen.dart';
 import '../life_counter/life_counter_screen.dart';
 import '../scanner/scanner_screen.dart';
+import '../sync/sync_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.store, required this.api});
@@ -103,6 +104,18 @@ class HomeScreen extends StatelessWidget {
                     context,
                     MaterialPageRoute(
                       builder: (_) => const LifeCounterScreen(),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _HomeAction(
+                  title: 'Conta e Sincronização',
+                  subtitle: 'Acesse seus decks em qualquer lugar via servidor.',
+                  icon: Icons.cloud_sync_outlined,
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => SyncScreen(store: store),
                     ),
                   ),
                 ),

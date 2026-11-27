@@ -1,9 +1,19 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 
 import '../../core/app_theme.dart';
 import '../../recognition/screen_awake.dart';
+
+enum TableLayoutMode {
+  opposed('Frente a frente (180°)'),
+  sameSide('Todos de frente (0°)'),
+  aroundTable('Mesa redonda (laterais)');
+
+  const TableLayoutMode(this.label);
+  final String label;
+}
 
 class LifeCounterScreen extends StatefulWidget {
   const LifeCounterScreen({super.key});
@@ -24,30 +34,32 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
 
   int _playerCount = 4;
   int _startingLife = 40;
+  TableLayoutMode _layoutMode = TableLayoutMode.opposed;
   int? _monarchIndex;
   int? _startingPlayer;
+  int? _rouletteIndex;
+  bool _rollingFirst = false;
   late List<_PlayerState> _players;
   final _random = Random();
 
   @override
   void initState() {
     super.initState();
-    _resetGame(keepCount: true);
+    _resetGame();
     ScreenAwake.setEnabled(true);
   }
 
   @override
   void dispose() {
+    _rollingFirst = false;
     ScreenAwake.setEnabled(false);
     super.dispose();
   }
 
-  void _resetGame({bool keepCount = true}) {
-    if (!keepCount) {
-      _playerCount = 4;
-    }
+  void _resetGame() {
     _monarchIndex = null;
     _startingPlayer = null;
+    _rouletteIndex = null;
     _players = List.generate(
       _playerCount,
       (i) => _PlayerState(
@@ -70,48 +82,81 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
     });
   }
 
+  Future<void> _animateFirstPlayer() async {
+    if (_rollingFirst) return;
+    setState(() {
+      _rollingFirst = true;
+      _startingPlayer = null;
+    });
+    final winner = _random.nextInt(_playerCount);
+    final totalSteps = 12 + _random.nextInt(5);
+    var current = _random.nextInt(_playerCount);
+    for (var step = 0; step < totalSteps; step++) {
+      if (!mounted || !_rollingFirst) return;
+      current = (step == totalSteps - 1) ? winner : (current + 1) % _playerCount;
+      setState(() => _rouletteIndex = current);
+      final delayMs = 55 + (step * step * 1.4).round();
+      await Future<void>.delayed(Duration(milliseconds: delayMs));
+    }
+    if (!mounted) return;
+    setState(() {
+      _rouletteIndex = null;
+      _startingPlayer = winner;
+      _rollingFirst = false;
+    });
+    _showBanner('${_players[winner].name} começa jogando!');
+  }
+
   Future<void> _openDiceAndTools() async {
     final result = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.casino_outlined),
-              title: const Text('Sortear jogador inicial'),
-              onTap: () => Navigator.pop(context, 'first'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.looks_6_outlined),
-              title: const Text('Rolar D20'),
-              onTap: () => Navigator.pop(context, 'd20'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.monetization_on_outlined),
-              title: const Text('Cara ou Coroa'),
-              onTap: () => Navigator.pop(context, 'coin'),
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.people_outline),
-              title: Text('Jogadores: $_playerCount'),
-              subtitle: const Text('Toque para escolher 2, 3, 4, 5 ou 6'),
-              onTap: () => Navigator.pop(context, 'players'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.favorite_border),
-              title: Text('Vida inicial: $_startingLife'),
-              subtitle: const Text('Alternar entre 40 (Commander), 30 e 20'),
-              onTap: () => Navigator.pop(context, 'life'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.restart_alt),
-              title: const Text('Reiniciar partida'),
-              onTap: () => Navigator.pop(context, 'reset'),
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.casino_outlined),
+                title: const Text('Sortear jogador inicial (animado)'),
+                onTap: () => Navigator.pop(context, 'first'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.looks_6_outlined),
+                title: const Text('Rolar D20'),
+                onTap: () => Navigator.pop(context, 'd20'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.monetization_on_outlined),
+                title: const Text('Cara ou Coroa'),
+                onTap: () => Navigator.pop(context, 'coin'),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.people_outline),
+                title: Text('Quantidade de jogadores: $_playerCount'),
+                subtitle: const Text('Escolha de 2 até 6 jogadores'),
+                onTap: () => Navigator.pop(context, 'players'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.grid_view_outlined),
+                title: Text('Layout da mesa: ${_layoutMode.label}'),
+                subtitle: const Text('Mudar orientação dos quadrantes'),
+                onTap: () => Navigator.pop(context, 'layout'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.favorite_border),
+                title: Text('Vida inicial: $_startingLife'),
+                subtitle: const Text('Alternar entre 40 (Commander), 30 e 20'),
+                onTap: () => Navigator.pop(context, 'life'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.restart_alt),
+                title: const Text('Reiniciar partida'),
+                onTap: () => Navigator.pop(context, 'reset'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -119,9 +164,7 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
 
     switch (result) {
       case 'first':
-        final chosen = _random.nextInt(_playerCount);
-        setState(() => _startingPlayer = chosen);
-        _showBanner('${_players[chosen].name} começa jogando!');
+        await _animateFirstPlayer();
       case 'd20':
         final roll = _random.nextInt(20) + 1;
         _showBanner('D20: $roll');
@@ -130,6 +173,8 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
         _showBanner('Moeda: $flip');
       case 'players':
         await _pickPlayerCount();
+      case 'layout':
+        await _pickLayoutMode();
       case 'life':
         setState(() {
           _startingLife = switch (_startingLife) {
@@ -148,14 +193,21 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
     final chosen = await showDialog<int>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Número de jogadores'),
+        title: const Text('Número de jogadores (máx. 6)'),
         children: [
           for (final count in [2, 3, 4, 5, 6])
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, count),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text('$count jogadores'),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('$count jogadores'),
+                    if (count == _playerCount)
+                      const Icon(Icons.check, color: AppTheme.accent, size: 18),
+                  ],
+                ),
               ),
             ),
         ],
@@ -163,9 +215,38 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
     );
     if (chosen != null && mounted) {
       setState(() {
-        _playerCount = chosen;
+        _playerCount = chosen.clamp(2, 6);
         _resetGame();
       });
+    }
+  }
+
+  Future<void> _pickLayoutMode() async {
+    final chosen = await showDialog<TableLayoutMode>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Layout da mesa'),
+        children: [
+          for (final mode in TableLayoutMode.values)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, mode),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(child: Text(mode.label)),
+                    if (mode == _layoutMode)
+                      const Icon(Icons.check, color: AppTheme.accent, size: 18),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen != null && mounted) {
+      setState(() => _layoutMode = chosen);
     }
   }
 
@@ -310,6 +391,18 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
     );
   }
 
+  int _quarterTurnsFor(int index, {required bool isTopRow, required int col, required int rowCount}) {
+    return switch (_layoutMode) {
+      TableLayoutMode.sameSide => 0,
+      TableLayoutMode.opposed => isTopRow ? 2 : 0,
+      TableLayoutMode.aroundTable => rowCount == 1
+          ? (col == 0 ? 1 : 3)
+          : isTopRow
+          ? (col == 0 ? 1 : 2)
+          : (col == rowCount - 1 ? 3 : 0),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final topCount = _playerCount ~/ 2;
@@ -329,11 +422,17 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
                         for (var i = 0; i < topCount; i++)
                           Expanded(
                             child: RotatedBox(
-                              quarterTurns: 2,
+                              quarterTurns: _quarterTurnsFor(
+                                i,
+                                isTopRow: true,
+                                col: i,
+                                rowCount: topCount,
+                              ),
                               child: _PlayerQuadrant(
                                 state: _players[i],
                                 isMonarch: _monarchIndex == i,
                                 isStarting: _startingPlayer == i,
+                                isRoulette: _rouletteIndex == i,
                                 onDelta: (d) => _changeLife(i, d),
                                 onOpenCounters: () => _openPlayerCounters(i),
                               ),
@@ -345,14 +444,24 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
                 Expanded(
                   child: Row(
                     children: [
-                      for (var i = topCount; i < topCount + bottomCount; i++)
+                      for (var i = 0; i < bottomCount; i++)
                         Expanded(
-                          child: _PlayerQuadrant(
-                            state: _players[i],
-                            isMonarch: _monarchIndex == i,
-                            isStarting: _startingPlayer == i,
-                            onDelta: (d) => _changeLife(i, d),
-                            onOpenCounters: () => _openPlayerCounters(i),
+                          child: RotatedBox(
+                            quarterTurns: _quarterTurnsFor(
+                              topCount + i,
+                              isTopRow: false,
+                              col: i,
+                              rowCount: bottomCount,
+                            ),
+                            child: _PlayerQuadrant(
+                              state: _players[topCount + i],
+                              isMonarch: _monarchIndex == topCount + i,
+                              isStarting: _startingPlayer == topCount + i,
+                              isRoulette: _rouletteIndex == topCount + i,
+                              onDelta: (d) => _changeLife(topCount + i, d),
+                              onOpenCounters: () =>
+                                  _openPlayerCounters(topCount + i),
+                            ),
                           ),
                         ),
                     ],
@@ -408,6 +517,7 @@ class _PlayerQuadrant extends StatelessWidget {
     required this.state,
     required this.isMonarch,
     required this.isStarting,
+    required this.isRoulette,
     required this.onDelta,
     required this.onOpenCounters,
   });
@@ -415,6 +525,7 @@ class _PlayerQuadrant extends StatelessWidget {
   final _PlayerState state;
   final bool isMonarch;
   final bool isStarting;
+  final bool isRoulette;
   final ValueChanged<int> onDelta;
   final VoidCallback onOpenCounters;
 
@@ -425,17 +536,27 @@ class _PlayerQuadrant extends StatelessWidget {
       (a, b) => a > b ? a : b,
     );
     final lethal = state.life <= 0 || state.poison >= 10 || maxCmdr >= 21;
+    final highlighted = isRoulette || isStarting;
 
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
       margin: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: lethal ? const Color(0xFF2A1414) : state.color,
+        color: isRoulette
+            ? AppTheme.accent.withValues(alpha: 0.38)
+            : lethal
+            ? const Color(0xFF2A1414)
+            : state.color,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: isMonarch
+          color: highlighted || isMonarch
               ? AppTheme.accent
               : Colors.white.withValues(alpha: 0.14),
-          width: isMonarch ? 2.5 : 1,
+          width: isRoulette
+              ? 3.5
+              : (isStarting || isMonarch)
+              ? 2.5
+              : 1,
         ),
       ),
       child: Stack(
@@ -491,9 +612,24 @@ class _PlayerQuadrant extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (isStarting)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 4),
-                    child: Icon(Icons.star, size: 14, color: AppTheme.accent),
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'COMEÇA',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.background,
+                      ),
+                    ),
                   ),
                 if (isMonarch)
                   const Padding(

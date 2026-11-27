@@ -570,6 +570,133 @@ class CollectionStore implements ApiCache {
     return card.copyWith(id: id);
   }
 
+  /// Exporta todos os decks e suas cartas para sincronização em nuvem.
+  Future<Map<String, dynamic>> exportDecksSnapshot() async {
+    final allDecks = await decks();
+    final exported = <Map<String, dynamic>>[];
+    for (final deck in allDecks) {
+      final cards = await deckCards(deck.id!);
+      exported.add({
+        'name': deck.name,
+        'format': deck.format.name,
+        'description': deck.description,
+        'tags': deck.tags,
+        'custom_categories': deck.customCategories,
+        'created_at': deck.createdAt.toUtc().millisecondsSinceEpoch,
+        'updated_at': deck.updatedAt.toUtc().millisecondsSinceEpoch,
+        'cards': [
+          for (final card in cards)
+            {
+              'scryfall_id': card.scryfallId,
+              'name': card.name,
+              'set_code': card.setCode,
+              'collector_number': card.collectorNumber,
+              'zone': card.zone.name,
+              'quantity': card.quantity,
+              'primary_category': card.primaryCategory,
+              'categories': card.categories,
+              'color_tag': card.colorTag.name,
+              'image_uri': card.imageUri,
+              'card_json': card.cardJson,
+              'note': card.note,
+            },
+        ],
+      });
+    }
+    return {
+      'version': 1,
+      'exported_at': DateTime.now().toUtc().millisecondsSinceEpoch,
+      'decks': exported,
+    };
+  }
+
+  /// Importa/mescla snapshot de decks da nuvem preservando a versão mais recente por nome.
+  Future<int> importDecksSnapshot(Map<String, dynamic> snapshot) {
+    final rawDecks = snapshot['decks'] as List? ?? const [];
+    return _database.transaction((txn) async {
+      var imported = 0;
+      for (final item in rawDecks) {
+        if (item is! Map) continue;
+        final map = item.cast<String, dynamic>();
+        final name = (map['name'] as String? ?? '').trim();
+        if (name.isEmpty) continue;
+        final remoteUpdated = (map['updated_at'] as num?)?.toInt() ?? 0;
+        final existing = await txn.query(
+          'decks',
+          where: 'name = ? COLLATE NOCASE',
+          whereArgs: [name],
+          limit: 1,
+        );
+        int deckId;
+        if (existing.isNotEmpty) {
+          final local = Deck.fromRow(existing.single);
+          deckId = local.id!;
+          if (remoteUpdated <= local.updatedAt.toUtc().millisecondsSinceEpoch) {
+            continue;
+          }
+          await txn.update(
+            'decks',
+            {
+              'format': map['format'] as String? ?? local.format.name,
+              'description': map['description'] as String? ?? '',
+              'tags': jsonEncode(map['tags'] ?? const []),
+              'custom_categories': jsonEncode(
+                map['custom_categories'] ?? const [],
+              ),
+              'updated_at': remoteUpdated,
+            },
+            where: 'id = ?',
+            whereArgs: [deckId],
+          );
+          await txn.delete(
+            'deck_cards',
+            where: 'deck_id = ?',
+            whereArgs: [deckId],
+          );
+        } else {
+          deckId = await txn.insert('decks', {
+            'name': name,
+            'format': map['format'] as String? ?? DeckFormat.commander.name,
+            'description': map['description'] as String? ?? '',
+            'tags': jsonEncode(map['tags'] ?? const []),
+            'custom_categories': jsonEncode(
+              map['custom_categories'] ?? const [],
+            ),
+            'created_at':
+                (map['created_at'] as num?)?.toInt() ??
+                DateTime.now().toUtc().millisecondsSinceEpoch,
+            'updated_at':
+                remoteUpdated > 0
+                    ? remoteUpdated
+                    : DateTime.now().toUtc().millisecondsSinceEpoch,
+          });
+        }
+        final cards = map['cards'] as List? ?? const [];
+        for (final rawCard in cards) {
+          if (rawCard is! Map) continue;
+          final c = rawCard.cast<String, dynamic>();
+          await txn.insert('deck_cards', {
+            'deck_id': deckId,
+            'scryfall_id': c['scryfall_id'] as String,
+            'name': c['name'] as String,
+            'set_code': c['set_code'] as String? ?? '',
+            'collector_number': c['collector_number'] as String? ?? '',
+            'zone': c['zone'] as String? ?? 'mainboard',
+            'quantity': (c['quantity'] as num?)?.toInt() ?? 1,
+            'primary_category': c['primary_category'] as String? ?? 'Outros',
+            'categories': jsonEncode(c['categories'] ?? const []),
+            'color_tag': c['color_tag'] as String? ?? 'none',
+            'image_uri': c['image_uri'] as String?,
+            'card_json': c['card_json'] as String?,
+            'note': c['note'] as String? ?? '',
+          });
+        }
+        imported += 1;
+      }
+      return imported;
+    });
+  }
+
   @override
   Future<CacheEntry?> readCache(String key) async {
     final rows = await _database.query(

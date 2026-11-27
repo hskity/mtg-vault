@@ -292,6 +292,21 @@ Rhystic Study
         );
         final colDeckCards = await store.deckCards(fromCol.id!);
         expect(colDeckCards.single.quantity, 4);
+
+        final snapshot = await store.exportDecksSnapshot();
+        expect((snapshot['decks'] as List).length, 2);
+
+        final target = await CollectionStore.open(
+          databasePath: inMemoryDatabasePath,
+        );
+        try {
+          final imported = await target.importDecksSnapshot(snapshot);
+          expect(imported, 2);
+          final syncedDecks = await target.decks();
+          expect(syncedDecks.length, 2);
+        } finally {
+          await target.close();
+        }
       } finally {
         await store.close();
       }
