@@ -605,10 +605,10 @@ class OcrService {
   Future<String> readFullImageText(Uint8List imageBytes) async {
     if (_closed) return '';
     final folder = await Directory.systemTemp.createTemp('mtg_ocr_list_');
+    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     try {
       final file = File('${folder.path}/list.jpg');
       await file.writeAsBytes(imageBytes);
-      final recognizer = forScript(TextRecognitionScript.latin);
       final result = await recognizer.processImage(
         InputImage.fromFilePath(file.path),
       );
@@ -619,6 +619,7 @@ class OcrService {
             ..sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
       return lines.map((l) => l.text.trim()).where((t) => t.isNotEmpty).join('\n');
     } finally {
+      await recognizer.close();
       await folder.delete(recursive: true);
     }
   }

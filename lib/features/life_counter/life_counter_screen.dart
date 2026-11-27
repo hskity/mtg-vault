@@ -28,18 +28,17 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
   int? _startingPlayer;
   late List<_PlayerState> _players;
   final _random = Random();
-  final _awake = ScreenAwake();
 
   @override
   void initState() {
     super.initState();
     _resetGame(keepCount: true);
-    _awake.enable();
+    ScreenAwake.setEnabled(true);
   }
 
   @override
   void dispose() {
-    _awake.disable();
+    ScreenAwake.setEnabled(false);
     super.dispose();
   }
 
