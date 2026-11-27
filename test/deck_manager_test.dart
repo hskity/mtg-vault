@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mtg_vault/data/collection_store.dart';
 import 'package:mtg_vault/domain/card_print.dart';
@@ -296,8 +298,9 @@ Rhystic Study
         final snapshot = await store.exportDecksSnapshot();
         expect((snapshot['decks'] as List).length, 2);
 
+        final tempDir = await Directory.systemTemp.createTemp('mtg_sync_test_');
         final target = await CollectionStore.open(
-          databasePath: inMemoryDatabasePath,
+          databasePath: '${tempDir.path}/target.db',
         );
         try {
           final imported = await target.importDecksSnapshot(snapshot);
@@ -306,6 +309,7 @@ Rhystic Study
           expect(syncedDecks.length, 2);
         } finally {
           await target.close();
+          await tempDir.delete(recursive: true);
         }
       } finally {
         await store.close();
