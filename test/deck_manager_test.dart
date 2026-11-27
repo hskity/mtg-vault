@@ -260,7 +260,9 @@ Rhystic Study
         await store.saveScanDraft(
           ScanDraft(
             id: 'draft-1',
-            createdAt: DateTime.utc(2026),
+            candidates: [print],
+            date: DateTime.utc(2026),
+            identity: [print.name],
             selected: print,
           ),
         );
