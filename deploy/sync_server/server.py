@@ -149,6 +149,35 @@ class SyncHandler(BaseHTTPRequestHandler):
         if not data:
             self._send(400, {"error": "JSON inválido."})
             return
+        if self.path == "/auth/password":
+            claims = self._auth_user()
+            if not claims:
+                self._send(401, {"error": "Não autorizado."})
+                return
+            current_pw = str(data.get("current_password", ""))
+            new_pw = str(data.get("new_password", ""))
+            if not current_pw or not new_pw:
+                self._send(400, {"error": "Informe senha atual e nova senha."})
+                return
+            row = DB.execute(
+                "SELECT password_hash, salt FROM users WHERE id = ?",
+                (claims["uid"],),
+            ).fetchone()
+            if not row or not hmac.compare_digest(
+                hash_password(current_pw, row[1]), row[0]
+            ):
+                self._send(401, {"error": "Senha atual incorreta."})
+                return
+            new_salt = secrets.token_hex(16)
+            new_hash = hash_password(new_pw, new_salt)
+            DB.execute(
+                "UPDATE users SET password_hash = ?, salt = ? WHERE id = ?",
+                (new_hash, new_salt, claims["uid"]),
+            )
+            DB.commit()
+            self._send(200, {"ok": True})
+            return
+
         username = str(data.get("username", "")).strip()
         password = str(data.get("password", ""))
         if not username or not password:
