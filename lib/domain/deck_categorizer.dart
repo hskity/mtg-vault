@@ -213,6 +213,35 @@ abstract final class DeckListCodec {
     return _parseText(trimmed);
   }
 
+  /// Converte texto bruto de OCR (foto de lista) em entradas de deck, aceitando linhas com ou sem quantidade.
+  static List<ParsedDeckEntry> parseOcrText(String rawOcr) {
+    final normalized = StringBuffer();
+    for (final raw in rawOcr.split('\n')) {
+      var line = raw.trim();
+      if (line.length < 2) continue;
+      // Corrige confusões comuns de OCR no início da linha: "l Sol Ring" -> "1 Sol Ring", "• Sol Ring" -> "1 Sol Ring"
+      line = line.replaceFirst(RegExp(r'^[•\-\*]+\s*'), '1 ');
+      line = line.replaceFirst(RegExp(r'^[lI|]\s+(?=[A-Za-z])'), '1 ');
+      final lower = line.toLowerCase();
+      final isHeader =
+          lower == 'commander' ||
+          lower == 'comandante' ||
+          lower == 'sideboard' ||
+          lower == 'maybeboard' ||
+          lower == 'mainboard' ||
+          lower == 'deck' ||
+          line.startsWith('//') ||
+          line.startsWith('#');
+      if (isHeader || _leadingQty.hasMatch(line)) {
+        normalized.writeln(line);
+      } else if (RegExp(r'^[A-Za-zÀ-ÿ]').hasMatch(line) &&
+          !RegExp(r'^\d+$').hasMatch(line)) {
+        normalized.writeln('1 $line');
+      }
+    }
+    return _parseText(normalized.toString());
+  }
+
   static bool _looksLikeCsvHeader(String line) {
     final lower = line.toLowerCase();
     final hasDelimiter = lower.contains(',') || lower.contains(';');

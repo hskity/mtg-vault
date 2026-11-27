@@ -600,4 +600,26 @@ class OcrService {
       await folder.delete(recursive: true);
     }
   }
+
+  /// Lê texto completo de uma foto inteira (ex.: foto de decklist impressa ou na tela).
+  Future<String> readFullImageText(Uint8List imageBytes) async {
+    if (_closed) return '';
+    final folder = await Directory.systemTemp.createTemp('mtg_ocr_list_');
+    try {
+      final file = File('${folder.path}/list.jpg');
+      await file.writeAsBytes(imageBytes);
+      final recognizer = forScript(TextRecognitionScript.latin);
+      final result = await recognizer.processImage(
+        InputImage.fromFilePath(file.path),
+      );
+      final lines =
+          result.blocks
+              .expand((b) => b.lines)
+              .toList()
+            ..sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
+      return lines.map((l) => l.text.trim()).where((t) => t.isNotEmpty).join('\n');
+    } finally {
+      await folder.delete(recursive: true);
+    }
+  }
 }

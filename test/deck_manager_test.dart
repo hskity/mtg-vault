@@ -218,5 +218,22 @@ Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall
       )!;
       expect(cdn.scryfallId, '12345678-1234-1234-1234-123456789abc');
     });
+
+    test('DeckListCodec.parseOcrText limpa ruído e lê linhas sem quantidade', () {
+      const ocr = '''
+l Sol Ring
+• Arcane Signet
+Rhystic Study
+4x Lightning Bolt
+''';
+      final entries = DeckListCodec.parseOcrText(ocr);
+      expect(entries.length, 4);
+      expect(entries[0].quantity, 1);
+      expect(entries[0].name, 'Sol Ring');
+      expect(entries[1].name, 'Arcane Signet');
+      expect(entries[2].name, 'Rhystic Study');
+      expect(entries[3].quantity, 4);
+      expect(entries[3].name, 'Lightning Bolt');
+    });
   });
 }

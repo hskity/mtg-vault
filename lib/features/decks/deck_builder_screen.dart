@@ -17,6 +17,7 @@ import '../shared/card_widgets.dart';
 import 'deck_playtest_sheet.dart';
 import 'deck_stats_view.dart';
 import 'external_drop_zone.dart';
+import 'photo_list_scanner_screen.dart';
 
 enum _DeckGroupBy {
   category('Categoria'),
@@ -252,6 +253,12 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
               subtitle: Text('Reconhece e adiciona em ${currentZone.label}'),
               onTap: () => Navigator.pop(context, 'paste_link'),
             ),
+            ListTile(
+              leading: const Icon(Icons.document_scanner_outlined),
+              title: const Text('Escanear lista por foto (OCR)'),
+              subtitle: Text('Fotografar lista impressa para ${currentZone.label}'),
+              onTap: () => Navigator.pop(context, 'photo_list'),
+            ),
           ],
         ),
       ),
@@ -268,6 +275,88 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
       } else if (mounted) {
         showError(context, 'Área de transferência vazia.');
       }
+    } else if (action == 'photo_list') {
+      final entries = await Navigator.push<List<ParsedDeckEntry>>(
+        context,
+        MaterialPageRoute(builder: (_) => const PhotoListScannerScreen()),
+      );
+      if (entries != null && entries.isNotEmpty && mounted) {
+        await _importParsedEntries(entries, overrideZone: currentZone);
+      }
+    }
+  }
+
+  Future<void> _importParsedEntries(
+    List<ParsedDeckEntry> entries, {
+    DeckZone? overrideZone,
+  }) async {
+    setState(() => _loading = true);
+    var imported = 0;
+    final notFound = <String>[];
+    for (final entry in entries) {
+      try {
+        CardPrint? card;
+        if (entry.scryfallId != null) {
+          card = (await widget.api.cardById(entry.scryfallId!)).value;
+        }
+        if (card == null) {
+          final query = entry.setCode != null
+              ? '!"${entry.name}" set:${entry.setCode}'
+              : '!"${entry.name}"';
+          final result = await widget.api.searchPrints(query);
+          card = result.value.isNotEmpty
+              ? result.value.first
+              : (await widget.api.searchPrints('"${entry.name}"'))
+                    .value
+                    .firstOrNull;
+        }
+        if (card == null) {
+          notFound.add(entry.name);
+          continue;
+        }
+        final targetZone = overrideZone ?? entry.zone;
+        final autoCats = DeckCategorizer.categorize(
+          typeLine: card.typeLine,
+          oracleText: card.oracleText,
+          zone: targetZone,
+        );
+        final importedCats = entry.categories.isNotEmpty
+            ? entry.categories
+            : [if (entry.category != null) entry.category!];
+        final primary = importedCats.isNotEmpty
+            ? importedCats.first
+            : autoCats.first;
+        final allCats = {
+          primary,
+          ...importedCats,
+          ...autoCats,
+        }.toList(growable: false);
+        await widget.store.addCardToDeck(
+          DeckCard(
+            deckId: _deck.id!,
+            scryfallId: card.id,
+            name: card.displayName,
+            setCode: card.setCode,
+            collectorNumber: card.collectorNumber,
+            zone: targetZone,
+            quantity: entry.quantity,
+            primaryCategory: primary,
+            categories: allCats,
+            imageUri: card.imageUri,
+            cardJson: jsonEncode(card.raw),
+          ),
+        );
+        imported += 1;
+      } catch (_) {
+        notFound.add(entry.name);
+      }
+    }
+    await _load();
+    if (mounted) {
+      final msg = notFound.isEmpty
+          ? '$imported registros importados.'
+          : '$imported importados. Não encontrados: ${notFound.take(3).join(', ')}';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   }
 
