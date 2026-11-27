@@ -1,9 +1,10 @@
 name: mtg-vault-sync
 services:
   mtg-vault-sync:
-    build: .
+    image: python:3.12-alpine
     container_name: mtg-vault-sync
     restart: unless-stopped
+    command: ["python3", "/app/server.py"]
     ports:
       - "192.168.15.4:8090:8090"
     environment:
@@ -11,5 +12,26 @@ services:
       - ALLOW_REGISTRATION=true
       - SYNC_DB_PATH=/data/mtg_sync.db
     volumes:
-      - /DATA/AppData/mtg-vault-sync:/data
+      - /DATA/AppData/mtg-vault-sync/server.py:/app/server.py:ro
+      - /DATA/AppData/mtg-vault-sync/data:/data
     mem_limit: 128m
+    x-casaos:
+      ports:
+        - container: "8090"
+          description:
+            en_us: MTG Vault Deck Sync API (LAN)
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: mtg-vault-sync
+  category: Utilities
+  port_map: "8090"
+  scheme: http
+  index: /health
+  title:
+    en_us: MTG Vault Sync
+    pt_br: MTG Vault Sync
+  description:
+    en_us: Self-hosted deck list sync and login server for MTG Vault.
+  developer: MTG Vault

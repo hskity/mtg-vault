@@ -47,6 +47,29 @@ def init_db() -> sqlite3.Connection:
 DB = init_db()
 
 
+def ensure_initial_user() -> None:
+    username = os.environ.get("INIT_USERNAME", "").strip()
+    password = os.environ.get("INIT_PASSWORD", "")
+    if not username or not password:
+        return
+    exists = DB.execute(
+        "SELECT 1 FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+    if exists:
+        return
+    salt = secrets.token_hex(16)
+    pw_hash = hash_password(password, salt)
+    DB.execute(
+        "INSERT INTO users (username, password_hash, salt, created_at) VALUES (?, ?, ?, ?)",
+        (username, pw_hash, salt, int(time.time())),
+    )
+    DB.commit()
+
+
+ensure_initial_user()
+
+
 def hash_password(password: str, salt: str) -> str:
     return hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000
