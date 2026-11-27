@@ -653,8 +653,8 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
           children: [
             ListTile(
               leading: const Icon(Icons.paste),
-              title: const Text('Importar lista de texto'),
-              subtitle: const Text('Formato Archidekt / Moxfield / MTGA'),
+              title: const Text('Importar lista (Texto ou CSV)'),
+              subtitle: const Text('LigaMagic, ManaBox, Archidekt, Moxfield e MTGA'),
               onTap: () => Navigator.pop(context, 'import'),
             ),
             ListTile(
@@ -701,7 +701,7 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
             maxLines: 10,
             decoration: const InputDecoration(
               hintText:
-                  '// Commander\n1 Atraxa, Praetors\' Voice\n\n// Mainboard\n1 Sol Ring [Ramp]\n1 Arcane Signet',
+                  'Cole texto ou CSV do LigaMagic, ManaBox, Archidekt ou Moxfield.\n\nExemplo:\n// Commander\n1 Atraxa, Praetors\' Voice\n1 Sol Ring (CMM) 410 [Ramp]\n1 [M11] Lightning Bolt',
               border: OutlineInputBorder(),
             ),
           ),
@@ -732,13 +732,21 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
     final notFound = <String>[];
     for (final entry in entries) {
       try {
-        final query = entry.setCode != null
-            ? '!"${entry.name}" set:${entry.setCode}'
-            : '!"${entry.name}"';
-        final result = await widget.api.searchPrints(query);
-        final card = result.value.isNotEmpty
-            ? result.value.first
-            : (await widget.api.searchPrints('"${entry.name}"')).value.firstOrNull;
+        CardPrint? card;
+        if (entry.scryfallId != null) {
+          card = (await widget.api.cardById(entry.scryfallId!)).value;
+        }
+        if (card == null) {
+          final query = entry.setCode != null
+              ? '!"${entry.name}" set:${entry.setCode}'
+              : '!"${entry.name}"';
+          final result = await widget.api.searchPrints(query);
+          card = result.value.isNotEmpty
+              ? result.value.first
+              : (await widget.api.searchPrints('"${entry.name}"'))
+                    .value
+                    .firstOrNull;
+        }
         if (card == null) {
           notFound.add(entry.name);
           continue;
@@ -748,8 +756,17 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
           oracleText: card.oracleText,
           zone: entry.zone,
         );
-        final primary = entry.category ?? autoCats.first;
-        final allCats = [primary, ...autoCats.where((c) => c != primary)];
+        final importedCats = entry.categories.isNotEmpty
+            ? entry.categories
+            : [if (entry.category != null) entry.category!];
+        final primary = importedCats.isNotEmpty
+            ? importedCats.first
+            : autoCats.first;
+        final allCats = {
+          primary,
+          ...importedCats,
+          ...autoCats,
+        }.toList(growable: false);
         await widget.store.addCardToDeck(
           DeckCard(
             deckId: _deck.id!,

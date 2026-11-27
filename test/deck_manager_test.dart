@@ -90,6 +90,37 @@ void main() {
       expect(parsed[2].category, 'Removal');
       expect(parsed[3].zone, DeckZone.sideboard);
     });
+
+    test('interpreta LigaMagic, Moxfield *F*, Archidekt múltiplas categorias e CSV ManaBox', () {
+      const textSample = '''
+COMMANDER:
+1 Atraxa, Praetors' Voice (CMM) 1 *F* [Commander{top}] ^Core,#37d67a^
+1x [CMM] Sol Ring (CMM) 410 [Ramp,Artifacts]
+4 Lightning Bolt (Foil)
+''';
+      final textParsed = DeckListCodec.parse(textSample);
+      expect(textParsed.length, 3);
+      expect(textParsed[0].zone, DeckZone.commander);
+      expect(textParsed[0].name, "Atraxa, Praetors' Voice");
+      expect(textParsed[0].categories, ['Commander']);
+      expect(textParsed[1].setCode, 'cmm');
+      expect(textParsed[1].categories, ['Ramp', 'Artifacts']);
+      expect(textParsed[2].quantity, 4);
+      expect(textParsed[2].name, 'Lightning Bolt');
+
+      const manaboxCsv = '''
+Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall ID
+"Sol Ring",cmm,Commander Masters,410,normal,uncommon,1,123,abc-sol-ring
+"Arcane Signet",cmm,Commander Masters,367,foil,common,2,124,abc-signet
+''';
+      final csvParsed = DeckListCodec.parse(manaboxCsv);
+      expect(csvParsed.length, 2);
+      expect(csvParsed[0].name, 'Sol Ring');
+      expect(csvParsed[0].setCode, 'cmm');
+      expect(csvParsed[0].collectorNumber, '410');
+      expect(csvParsed[0].scryfallId, 'abc-sol-ring');
+      expect(csvParsed[1].quantity, 2);
+    });
   });
 
   group('CollectionStore Decks', () {

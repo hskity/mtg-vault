@@ -175,80 +175,287 @@ class ParsedDeckEntry {
     required this.name,
     this.setCode,
     this.collectorNumber,
+    this.scryfallId,
     required this.zone,
     this.category,
+    this.categories = const [],
   });
 
   final int quantity;
   final String name;
   final String? setCode;
   final String? collectorNumber;
+  final String? scryfallId;
   final DeckZone zone;
   final String? category;
+  final List<String> categories;
 }
 
-/// Parser e exportador compatível com Archidekt, Moxfield e MTG Arena.
+/// Parser e exportador compatível com Archidekt, Moxfield, ManaBox, LigaMagic e MTGA.
 abstract final class DeckListCodec {
-  static final _linePattern = RegExp(
-    r'^(\d+)x?\s+([^(\[#\n]+?)(?:\s*\(([a-zA-Z0-9]+)\)(?:\s+([a-zA-Z0-9★-]+))?)?(?:\s*(?:\[([^\]]+)\]|#([^\n]+)))?$',
+  static final _leadingQty = RegExp(r'^(\d+)\s*x?\s+(.+)$');
+  static final _archidektTag = RegExp(r'\^[^^]+\^');
+  static final _foilMarker = RegExp(r'\s+\*[fFeEaA]\*(?=\s|$)');
+  static final _ligaLeadingSet = RegExp(r'^\[([a-zA-Z0-9]{2,8})\]\s+(.+)$');
+  static final _trailingCategory = RegExp(r'\s*(?:\[([^\]]+)\]|#([^\n]+))$');
+  static final _trailingSetNum = RegExp(
+    r'\s*\(([a-zA-Z0-9]{2,8})\)(?:\s+([a-zA-Z0-9★-]+))?$',
   );
 
+  /// Detecta automaticamente se o conteúdo é CSV (ManaBox/LigaMagic/Moxfield) ou texto.
   static List<ParsedDeckEntry> parse(String input) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return const [];
+    final firstLine = trimmed.split('\n').first.trim();
+    if (_looksLikeCsvHeader(firstLine)) {
+      return _parseCsv(trimmed);
+    }
+    return _parseText(trimmed);
+  }
+
+  static bool _looksLikeCsvHeader(String line) {
+    final lower = line.toLowerCase();
+    final hasDelimiter = lower.contains(',') || lower.contains(';');
+    if (!hasDelimiter) return false;
+    return lower.contains('name') ||
+        lower.contains('nome') ||
+        lower.contains('carta') ||
+        lower.contains('scryfall id');
+  }
+
+  static List<ParsedDeckEntry> _parseText(String input) {
     final entries = <ParsedDeckEntry>[];
     var currentZone = DeckZone.mainboard;
     String? sectionCategory;
 
     for (final rawLine in input.split('\n')) {
-      final line = rawLine.trim();
+      var line = rawLine.trim();
       if (line.isEmpty) continue;
 
       final lower = line.toLowerCase();
-      if (lower == 'commander' || lower == '// commander' || lower == 'commander:') {
+      if (lower == 'commander' ||
+          lower == 'comandante' ||
+          lower == '// commander' ||
+          lower == '// comandante' ||
+          lower == 'commander:' ||
+          lower == 'comandante:') {
         currentZone = DeckZone.commander;
         sectionCategory = null;
         continue;
       }
-      if (lower == 'sideboard' || lower == '// sideboard' || lower == 'sideboard:') {
+      if (lower == 'sideboard' ||
+          lower == '// sideboard' ||
+          lower == 'sideboard:') {
         currentZone = DeckZone.sideboard;
         sectionCategory = null;
         continue;
       }
-      if (lower == 'maybeboard' || lower == '// maybeboard' || lower == 'maybeboard:') {
+      if (lower == 'maybeboard' ||
+          lower == 'considerando' ||
+          lower == '// maybeboard' ||
+          lower == 'maybeboard:') {
         currentZone = DeckZone.maybeboard;
         sectionCategory = null;
         continue;
       }
-      if (lower == 'deck' || lower == 'mainboard' || lower == '// mainboard' || lower == '// deck') {
+      if (lower == 'deck' ||
+          lower == 'mainboard' ||
+          lower == 'deck principal' ||
+          lower == '// mainboard' ||
+          lower == '// deck') {
         currentZone = DeckZone.mainboard;
         sectionCategory = null;
         continue;
       }
       if (line.startsWith('//') || line.startsWith('#')) {
         final header = line.replaceFirst(RegExp(r'^[/#]+\s*'), '').trim();
-        if (header.isNotEmpty) sectionCategory = header;
+        if (header.isNotEmpty) sectionCategory = _mapSectionCategory(header);
         continue;
       }
 
-      final match = _linePattern.firstMatch(line);
-      if (match == null) continue;
-      final qty = int.tryParse(match.group(1)!) ?? 1;
-      final name = match.group(2)!.trim();
-      final setCode = match.group(3)?.toLowerCase();
-      final collectorNumber = match.group(4);
-      final category = (match.group(5) ?? match.group(6) ?? sectionCategory)?.trim();
+      // Remove marcadores de foil (*F*, *E*, *A*) e color tags do Archidekt (^Tag,#hex^)
+      line = line
+          .replaceAll(_archidektTag, '')
+          .replaceAll(_foilMarker, '')
+          .trim();
+
+      final qtyMatch = _leadingQty.firstMatch(line);
+      if (qtyMatch == null) continue;
+      final qty = int.tryParse(qtyMatch.group(1)!) ?? 1;
+      var rest = qtyMatch.group(2)!.trim();
+
+      // Categorias inline: [Ramp], [Ramp,Artifacts], [Commander{top}] ou #Ramp
+      final parsedCategories = <String>[];
+      final catMatch = _trailingCategory.firstMatch(rest);
+      if (catMatch != null) {
+        final rawCat = (catMatch.group(1) ?? catMatch.group(2) ?? '').trim();
+        rest = rest.substring(0, catMatch.start).trim();
+        for (final part in rawCat.split(',')) {
+          final clean = part.replaceAll(RegExp(r'\{[^}]*\}'), '').trim();
+          if (clean.isNotEmpty) parsedCategories.add(clean);
+        }
+      }
+
+      // LigaMagic às vezes coloca [SET] antes do nome: "1 [CMM] Sol Ring"
+      String? setCode;
+      String? collectorNumber;
+      final ligaMatch = _ligaLeadingSet.firstMatch(rest);
+      if (ligaMatch != null) {
+        setCode = ligaMatch.group(1)!.toLowerCase();
+        rest = ligaMatch.group(2)!.trim();
+      }
+
+      // Moxfield / Archidekt / ManaBox / MTGA: "Sol Ring (CMM) 410"
+      final setNumMatch = _trailingSetNum.firstMatch(rest);
+      if (setNumMatch != null) {
+        setCode = setNumMatch.group(1)!.toLowerCase();
+        collectorNumber = setNumMatch.group(2);
+        rest = rest.substring(0, setNumMatch.start).trim();
+      }
+
+      // Remove sufixos como "(Foil)" da LigaMagic
+      rest = rest.replaceAll(RegExp(r'\s*\((foil|etched)\)$', caseSensitive: false), '').trim();
+      if (rest.isEmpty) continue;
+
+      final primaryCat = parsedCategories.isNotEmpty
+          ? parsedCategories.first
+          : sectionCategory;
+
+      entries.add(
+        ParsedDeckEntry(
+          quantity: qty < 1 ? 1 : qty,
+          name: rest,
+          setCode: setCode,
+          collectorNumber: collectorNumber,
+          zone: currentZone,
+          category: primaryCat,
+          categories: parsedCategories.isNotEmpty
+              ? parsedCategories
+              : [if (primaryCat != null) primaryCat],
+        ),
+      );
+    }
+    return entries;
+  }
+
+  static List<ParsedDeckEntry> _parseCsv(String input) {
+    final lines = input.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (lines.length < 2) return const [];
+
+    final headerLine = lines.first;
+    final delimiter = headerLine.contains(';') && !headerLine.contains(',')
+        ? ';'
+        : ',';
+    final headers = _splitCsvLine(
+      headerLine,
+      delimiter,
+    ).map((h) => h.trim().toLowerCase()).toList();
+
+    int colIndex(List<String> candidates) {
+      for (final candidate in candidates) {
+        final idx = headers.indexOf(candidate);
+        if (idx >= 0) return idx;
+      }
+      return -1;
+    }
+
+    final nameIdx = colIndex(['name', 'nome', 'carta', 'card name']);
+    if (nameIdx < 0) return const [];
+    final qtyIdx = colIndex(['quantity', 'quantidade', 'qtd', 'count', 'qty']);
+    final setIdx = colIndex(['set code', 'edition', 'edição', 'edicao', 'set']);
+    final numIdx = colIndex(['collector number', 'number', 'número', 'numero']);
+    final scryfallIdx = colIndex(['scryfall id', 'scryfall_id']);
+    final catIdx = colIndex(['categories', 'category', 'categoria']);
+    final zoneIdx = colIndex(['board', 'zone', 'zona', 'section']);
+
+    final entries = <ParsedDeckEntry>[];
+    for (var i = 1; i < lines.length; i++) {
+      final cols = _splitCsvLine(lines[i], delimiter);
+      if (nameIdx >= cols.length) continue;
+      final name = cols[nameIdx].trim();
+      if (name.isEmpty) continue;
+
+      final qty = qtyIdx >= 0 && qtyIdx < cols.length
+          ? (int.tryParse(cols[qtyIdx].trim()) ?? 1)
+          : 1;
+      final setCode = setIdx >= 0 && setIdx < cols.length
+          ? cols[setIdx].trim().toLowerCase()
+          : '';
+      final collectorNumber = numIdx >= 0 && numIdx < cols.length
+          ? cols[numIdx].trim()
+          : '';
+      final scryfallId = scryfallIdx >= 0 && scryfallIdx < cols.length
+          ? cols[scryfallIdx].trim().toLowerCase()
+          : '';
+      final rawCats = catIdx >= 0 && catIdx < cols.length
+          ? cols[catIdx].trim()
+          : '';
+      final parsedCats = rawCats
+          .split(RegExp(r'[,|]'))
+          .map((c) => c.trim())
+          .where((c) => c.isNotEmpty)
+          .toList();
+      final rawZone = zoneIdx >= 0 && zoneIdx < cols.length
+          ? cols[zoneIdx].trim().toLowerCase()
+          : '';
+      final zone = switch (rawZone) {
+        'commander' || 'comandante' => DeckZone.commander,
+        'sideboard' => DeckZone.sideboard,
+        'maybeboard' || 'considerando' => DeckZone.maybeboard,
+        _ => DeckZone.mainboard,
+      };
 
       entries.add(
         ParsedDeckEntry(
           quantity: qty < 1 ? 1 : qty,
           name: name,
-          setCode: setCode,
-          collectorNumber: collectorNumber,
-          zone: currentZone,
-          category: (category != null && category.isNotEmpty) ? category : null,
+          setCode: setCode.isEmpty ? null : setCode,
+          collectorNumber: collectorNumber.isEmpty ? null : collectorNumber,
+          scryfallId: scryfallId.isEmpty ? null : scryfallId,
+          zone: zone,
+          category: parsedCats.isEmpty ? null : parsedCats.first,
+          categories: parsedCats,
         ),
       );
     }
     return entries;
+  }
+
+  static List<String> _splitCsvLine(String line, String delimiter) {
+    final result = <String>[];
+    final current = StringBuffer();
+    var inQuotes = false;
+    for (var i = 0; i < line.length; i++) {
+      final ch = line[i];
+      if (ch == '"') {
+        if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+          current.write('"');
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch == delimiter && !inQuotes) {
+        result.add(current.toString());
+        current.clear();
+      } else {
+        current.write(ch);
+      }
+    }
+    result.add(current.toString());
+    return result;
+  }
+
+  static String _mapSectionCategory(String header) {
+    return switch (header.toLowerCase()) {
+      'terrenos' || 'lands' => 'Lands',
+      'criaturas' || 'creatures' => 'Creatures',
+      'instantâneas' || 'instants' => 'Instants',
+      'feitiços' || 'sorceries' => 'Sorceries',
+      'artefatos' || 'artifacts' => 'Artifacts',
+      'encantamentos' || 'enchantments' => 'Enchantments',
+      'planeswalkers' => 'Planeswalkers',
+      _ => header,
+    };
   }
 
   static String exportText(
