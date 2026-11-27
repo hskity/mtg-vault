@@ -67,9 +67,6 @@ def ensure_initial_user() -> None:
     DB.commit()
 
 
-ensure_initial_user()
-
-
 def hash_password(password: str, salt: str) -> str:
     return hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000
@@ -217,5 +214,6 @@ class SyncHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    ensure_initial_user()
     print(f"MTG Vault Sync ouvindo em 0.0.0.0:{PORT}")
     ThreadingHTTPServer(("0.0.0.0", PORT), SyncHandler).serve_forever()
