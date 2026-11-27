@@ -11,10 +11,12 @@ import '../../domain/card_print.dart';
 import '../../domain/collection_card.dart';
 import '../../domain/deck.dart';
 import '../../domain/deck_categorizer.dart';
+import '../../domain/external_card_resolver.dart';
 import '../cards/search_screen.dart';
 import '../shared/card_widgets.dart';
 import 'deck_playtest_sheet.dart';
 import 'deck_stats_view.dart';
+import 'external_drop_zone.dart';
 
 enum _DeckGroupBy {
   category('Categoria'),
@@ -244,6 +246,12 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
               subtitle: Text('Adicionar em ${currentZone.label}'),
               onTap: () => Navigator.pop(context, 'collection'),
             ),
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('Colar link (EDHREC / Scryfall / LigaMagic)'),
+              subtitle: Text('Reconhece e adiciona em ${currentZone.label}'),
+              onTap: () => Navigator.pop(context, 'paste_link'),
+            ),
           ],
         ),
       ),
@@ -253,6 +261,89 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
       await _addFromScryfall(currentZone);
     } else if (action == 'collection') {
       await _addFromCollection(currentZone);
+    } else if (action == 'paste_link') {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      if (clip?.text != null && clip!.text!.trim().isNotEmpty) {
+        await _handleExternalPayload(clip.text!, zone: currentZone);
+      } else if (mounted) {
+        showError(context, 'Área de transferência vazia.');
+      }
+    }
+  }
+
+  Future<void> _handleExternalPayload(
+    String payload, {
+    DeckZone? zone,
+  }) async {
+    final ref = ExternalCardResolver.parse(payload);
+    if (ref == null) {
+      if (mounted) {
+        showError(
+          context,
+          'Link ou texto não reconhecido. Use links do Scryfall, EDHREC ou LigaMagic.',
+        );
+      }
+      return;
+    }
+    final targetZone =
+        zone ??
+        switch (_tabs.index) {
+          1 => DeckZone.sideboard,
+          2 => DeckZone.maybeboard,
+          _ => DeckZone.mainboard,
+        };
+    try {
+      CardPrint? card;
+      if (ref.scryfallId != null) {
+        card = (await widget.api.cardById(ref.scryfallId!)).value;
+      }
+      if (card == null) {
+        final primaryRes = await widget.api.searchPrints(ref.scryfallQuery);
+        card = primaryRes.value.firstOrNull;
+        if (card == null && ref.fallbackName != null) {
+          final fallbackRes = await widget.api.searchPrints(
+            '!"${ref.fallbackName}"',
+          );
+          card = fallbackRes.value.firstOrNull;
+        }
+      }
+      if (card == null) {
+        if (mounted) {
+          showError(context, 'Carta não encontrada no Scryfall.');
+        }
+        return;
+      }
+      final cats = DeckCategorizer.categorize(
+        typeLine: card.typeLine,
+        oracleText: card.oracleText,
+        zone: targetZone,
+      );
+      await widget.store.addCardToDeck(
+        DeckCard(
+          deckId: _deck.id!,
+          scryfallId: card.id,
+          name: card.displayName,
+          setCode: card.setCode,
+          collectorNumber: card.collectorNumber,
+          zone: targetZone,
+          primaryCategory: cats.first,
+          categories: cats,
+          imageUri: card.imageUri,
+          cardJson: jsonEncode(card.raw),
+        ),
+      );
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${card.displayName} adicionada via ${ref.source} (${cats.first}).',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) showError(context, error);
     }
   }
 
@@ -856,21 +947,24 @@ class _DeckBuilderScreenState extends State<DeckBuilderScreen>
                 label: const Text('Adicionar carta'),
               ),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tabs,
-              children: [
-                _buildZoneView(const [DeckZone.commander, DeckZone.mainboard]),
-                _buildZoneView(const [DeckZone.sideboard]),
-                _buildZoneView(const [DeckZone.maybeboard]),
-                DeckStatsView(
-                  deck: _deck,
-                  cards: _cards,
-                  ownedByName: _ownedByName,
-                ),
-              ],
-            ),
+      body: ExternalDropZone(
+        onDropPayload: _handleExternalPayload,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : TabBarView(
+                controller: _tabs,
+                children: [
+                  _buildZoneView(const [DeckZone.commander, DeckZone.mainboard]),
+                  _buildZoneView(const [DeckZone.sideboard]),
+                  _buildZoneView(const [DeckZone.maybeboard]),
+                  DeckStatsView(
+                    deck: _deck,
+                    cards: _cards,
+                    ownedByName: _ownedByName,
+                  ),
+                ],
+              ),
+      ),
     );
   }
 

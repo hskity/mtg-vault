@@ -3,6 +3,7 @@ import 'package:mtg_vault/data/collection_store.dart';
 import 'package:mtg_vault/domain/collection_card.dart';
 import 'package:mtg_vault/domain/deck.dart';
 import 'package:mtg_vault/domain/deck_categorizer.dart';
+import 'package:mtg_vault/domain/external_card_resolver.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -188,6 +189,34 @@ Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall
       } finally {
         await store.close();
       }
+    });
+  });
+
+  group('ExternalCardResolver', () {
+    test('reconhece links do Scryfall, EDHREC, LigaMagic e imagem CDN', () {
+      final scryfall = ExternalCardResolver.parse(
+        'https://scryfall.com/card/cmm/410/sol-ring',
+      )!;
+      expect(scryfall.source, 'Scryfall');
+      expect(scryfall.scryfallQuery, 'set:cmm number:410');
+      expect(scryfall.fallbackName, 'sol ring');
+
+      final edhrec = ExternalCardResolver.parse(
+        'https://edhrec.com/cards/rhystic-study',
+      )!;
+      expect(edhrec.source, 'EDHREC');
+      expect(edhrec.scryfallQuery, '!"rhystic study"');
+
+      final liga = ExternalCardResolver.parse(
+        'https://www.ligamagic.com.br/?view=cards/card&card=Arcane+Signet',
+      )!;
+      expect(liga.source, 'LigaMagic');
+      expect(liga.scryfallQuery, '!"Arcane Signet"');
+
+      final cdn = ExternalCardResolver.parse(
+        'https://cards.scryfall.io/normal/front/1/2/12345678-1234-1234-1234-123456789abc.jpg',
+      )!;
+      expect(cdn.scryfallId, '12345678-1234-1234-1234-123456789abc');
     });
   });
 }

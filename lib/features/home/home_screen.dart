@@ -5,6 +5,7 @@ import '../../data/collection_store.dart';
 import '../../data/scryfall_client.dart';
 import '../collection/collection_screen.dart';
 import '../decks/decks_screen.dart';
+import '../life_counter/life_counter_screen.dart';
 import '../scanner/scanner_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -90,6 +91,18 @@ class HomeScreen extends StatelessWidget {
                     context,
                     MaterialPageRoute(
                       builder: (_) => DecksScreen(store: store, api: api),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _HomeAction(
+                  title: 'Contador de vida',
+                  subtitle: 'Mesa de Commander (2–6 jogadores), dano e dados.',
+                  icon: Icons.favorite_outline,
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const LifeCounterScreen(),
                     ),
                   ),
                 ),
