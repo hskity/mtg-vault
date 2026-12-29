@@ -1,4 +1,9 @@
 # Target correctness and lifecycle safety without a style-only rewrite.
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - web/**
 linter:
   rules:
     - collection_methods_unrelated_type

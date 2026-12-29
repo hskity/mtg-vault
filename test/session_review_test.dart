@@ -49,7 +49,7 @@ void main() {
       );
       final save = find.widgetWithText(
         FilledButton,
-        'Confirmar e adicionar 1 cartas',
+        'Salvar na Coleção',
       );
       expect(tester.widget<FilledButton>(save).onPressed, isNull);
       expect(

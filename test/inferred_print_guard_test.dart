@@ -90,7 +90,7 @@ void main() {
           );
           final confirm = find.widgetWithText(
             FilledButton,
-            'Confirmar e adicionar 1 cartas',
+            'Salvar na Coleção',
           );
           expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
           expect(
@@ -143,7 +143,7 @@ void main() {
         expect(store.edited.single.ready, false);
         final confirm = find.widgetWithText(
           FilledButton,
-          'Confirmar e adicionar 1 cartas',
+          'Salvar na Coleção',
         );
         expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
         await tester.tap(find.text('Escolher edição'));

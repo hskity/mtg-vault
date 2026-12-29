@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="MTG Vault: Decks, Contador de Vida (Salas Ao Vivo & Companion) e Coleção no navegador.">
+  <meta name="theme-color" content="#0B121B">
+
+  <!-- OpenGraph -->
+  <meta property="og:site_name" content="MTG Vault">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="MTG Vault — Decks, Coleção, Mesas Ao Vivo &amp; Trocas">
+  <meta property="og:description" content="Gerencie sua coleção de Magic: The Gathering, monte decks com estatísticas, jogue com contador de vida sincronizado e compartilhe sua vitrine de trocas.">
+  <meta name="twitter:card" content="summary">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="MTG Vault">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>MTG Vault</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #0B121B;
+      color: #F8F3E8;
+      height: 100%;
+    }
+    #loading {
+      font: 16px system-ui, -apple-system, sans-serif;
+      text-align: center;
+      padding: 22vh 24px;
+      color: #D7CBB8;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading" role="status">Carregando MTG Vault…</div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('loading');
+      if (el) el.remove();
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

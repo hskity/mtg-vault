@@ -50,6 +50,7 @@ class MainActivity : FlutterActivity() {
         player.play()
     }
     private var catalogResult: MethodChannel.Result? = null
+    private var imageResult: MethodChannel.Result? = null
     private var exportResult: MethodChannel.Result? = null
     private var exportBytes: ByteArray? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -83,6 +84,25 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "br.com.henrique.mtg_vault/files").setMethodCallHandler { call, result ->
+            if (call.method == "openUrl") {
+                val rawUrl = call.argument<String>("url")?.trim()
+                if (rawUrl == null ||
+                    !(rawUrl.startsWith("http://", ignoreCase = true) ||
+                        rawUrl.startsWith("https://", ignoreCase = true))
+                ) {
+                    result.success(false)
+                    return@setMethodCallHandler
+                }
+                try {
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(rawUrl)),
+                    )
+                    result.success(true)
+                } catch (error: Exception) {
+                    result.success(false)
+                }
+                return@setMethodCallHandler
+            }
             if (call.method == "openCatalog") {
                 if(catalogResult!=null) { result.error("busy","Importação em andamento",null); return@setMethodCallHandler }
                 catalogResult=result
@@ -91,6 +111,26 @@ class MainActivity : FlutterActivity() {
                         addCategory(Intent.CATEGORY_OPENABLE); type="application/json"
                     },716)
                 } catch(error:Exception) { catalogResult=null; result.error("unavailable","Seletor indisponível",null) }
+                return@setMethodCallHandler
+            }
+            if (call.method == "openImage") {
+                if (imageResult != null) {
+                    result.error("busy", "Seleção de imagem em andamento", null)
+                    return@setMethodCallHandler
+                }
+                imageResult = result
+                try {
+                    startActivityForResult(
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        },
+                        717,
+                    )
+                } catch (error: Exception) {
+                    imageResult = null
+                    result.error("unavailable", "Seletor de imagem indisponível", null)
+                }
                 return@setMethodCallHandler
             }
             if (call.method != "saveCsv" && call.method != "saveDiagnostic") { result.notImplemented(); return@setMethodCallHandler }
@@ -138,6 +178,37 @@ class MainActivity : FlutterActivity() {
             }.start()
             return
         }
+        if (requestCode == 717) {
+            val callback = imageResult ?: return
+            imageResult = null
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                callback.success(null)
+                return
+            }
+            Thread {
+                try {
+                    val stream = contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Imagem indisponível")
+                    val output = java.io.ByteArrayOutputStream()
+                    stream.use {
+                        val buffer = ByteArray(65536)
+                        while (true) {
+                            val count = it.read(buffer)
+                            if (count < 0) break
+                            if (output.size() + count > 24 * 1024 * 1024) {
+                                throw IllegalArgumentException("Imagem excede 24 MiB")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                    runOnUiThread { callback.success(output.toByteArray()) }
+                } catch (error: Exception) {
+                    runOnUiThread { callback.error("open_image_failed", error.message, null) }
+                }
+            }.start()
+            return
+        }
         if (requestCode != 715) return
         val result = exportResult ?: return
         val bytes = exportBytes
@@ -160,6 +231,8 @@ class MainActivity : FlutterActivity() {
         scanProcessor?.close(); scanProcessor = null
         tone?.release(); tone = null
         catalogResult?.error("cancelled","Importação interrompida",null);catalogResult=null
+        imageResult?.error("cancelled", "Seleção de imagem interrompida", null)
+        imageResult = null
         exportResult?.error("cancelled", "Exportação interrompida", null)
         exportResult = null; exportBytes = null
         super.onDestroy()

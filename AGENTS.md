@@ -1,9 +1,62 @@
-# Trabalho no MTG Vault
+# MTG Vault — Diretrizes de Engenharia e Arquitetura
 
-- Preservar alterações existentes, coleções, rascunhos, applicationId e chave de assinatura. Nunca substituir o código atual por pacote antigo.
-- Trabalhar sem subagentes, conforme solicitação do usuário.
-- Separar fatos medidos, hipóteses e metas. Não afirmar ganho no telefone com base somente no notebook ou em testes simulados.
-- Salvar checkpoint antes de operações demoradas.
-- **Toda nova versão deve atualizar este repositório**: código na main, README e documentação atuais, tag correspondente ao código compilado e Release com APKs ARM64 validados e hashes. Seguir docs/PUBLICACAO_VERSOES.md. Usuário autorizou esse fluxo recorrente; não pedir confirmação rotineira para publicar no mesmo repositório privado.
-- Não declarar entrega concluída enquanto faltar sincronização/publicação. Se houver impedimento externo, registrar exatamente o que falta e solicitar somente a ação necessária.
-- Não versionar nem publicar chaves, credenciais, SDKs, caches, dados pessoais ou logs brutos de aparelho. APKs são anexos de Release. ZIP local de fontes pode conter keystore: não anexá-lo; usar arquivos gerados pelo Forgejo a partir da tag.
+## 1. Visão Geral do Projeto
+* **Nome:** MTG Vault (Card Scanner & Collection Manager)
+* **Repositório Central:** Self-hosted no servidor CasaOS: `ssh://git@192.168.15.4:2222/skity/card-scan.git`
+* **Tecnologias:** Flutter / Dart (Multiplataforma: Android Mobile + Web Nginx/CasaOS)
+* **Versão Nativa Atual:** 0.1.31 (code2032)
+* **Versão Web Atual:** `workspace-20261118-v1` (deploy ativo em `192.168.15.4:8088` e `:8443`)
+
+---
+
+## 2. Estrutura de Branches
+* `main`: Código-fonte estável do aplicativo Android (APKs, OCR, catálogo nativo).
+* `web/browser-mvp`: Versão adaptada para navegador (Flutter Web + CanvasKit + bridges JavaScript para IndexedDB e webcam).
+
+---
+
+## 3. Arquitetura de Dados e Armazenamento
+* **App Android:** Armazenamento local SQLite/Hive offline com snapshot de catálogo integrado.
+* **Webapp:** Persistência no navegador via IndexedDB (`vault_workspace.js` e `vault_bridge.js`).
+* **Isolamento de Origem:** HTTP (`:8088`) e HTTPS (`:8443`) possuem origens distintas no navegador; migração entre eles requer backup V1/V2.
+* **Sem Contas / Sem Backend Central:** A coleção e listas residem no dispositivo do usuário, garantindo privacidade e funcionamento offline.
+
+---
+
+## 4. Diretrizes de Desenvolvimento e Deploy
+1. **Preservação de Versões:** Nunca sobrescrever builds ou pacotes existentes no servidor sem criar backup prévio versionado.
+2. **Câmera & Permissões:**
+   * No Android: uso do camera plugin com permissões de hardware declaradas no `AndroidManifest.xml`.
+   * Na Web: captura de webcam exige contexto seguro (`HTTPS` ou `localhost`). Em conexões HTTP puro na LAN, o navegador bloqueia `getUserMedia()`.
+3. **Qualidade e Testes:** Executar `flutter analyze` e os testes unitários antes de criar tags de release.
+
+---
+
+## 5. Toolchain, Build & Deploy (Procedimento Oficial)
+* **Ambiente Flutter/JDK/Android SDK:**
+  ```bash
+  source /home/skity/Documents/Codex/2026-10-22/p/work/mtg-env.sh
+  ```
+* **Keystore Original:** `android/app/development.keystore` (preservar sempre para não quebrar atualizações por cima dos dados do usuário).
+* **Build APK ARM64 Release:**
+  ```bash
+  flutter build apk --release --target-platform android-arm64 --split-per-abi --no-pub
+  ```
+* **Instalação via ADB preservando dados:**
+  ```bash
+  adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+  ```
+* **Deploy Web (CasaOS):** Via interface web CasaOS Files em `http://192.168.15.4/` para `/DATA/AppData/mtg-references/public/vault` (sempre mantendo backup da pasta anterior).
+
+---
+
+## 6. Regra Obrigatória de Sincronia em Toda Atualização
+Nenhuma atualização do app (APK ou Web) pode ser liberada sem garantir sincronia ponta a ponta entre:
+1. **Contrato de protocolo (`PROTOCOL_VERSION` e `features`)** em `deploy/sync_server/server.py` e `lib/data/sync_client.dart`.
+2. **Servidor Sync no CasaOS (`192.168.15.4:8090`):** atualizar `/DATA/AppData/mtg-vault-sync/server.py` (sempre com backup prévio), reiniciar `mtg-vault-sync` e validar `/health`.
+3. **Sincronia de dados da conta no app:** Decks, Histórico/Revisões de partidas, Coleção de cartas e Pastas (`collections`).
+4. **Build + Repositório Git:** rodar o pipeline unificado antes de gerar/instalar qualquer release:
+   ```bash
+   python3 tools/release_sync.py --deploy-server --build-apk --install-adb
+   ```
+   O script bloqueia automaticamente o build do APK caso o servidor Sync no CasaOS esteja desatualizado em relação ao app.

@@ -259,7 +259,7 @@ void main() {
             .widget<FilledButton>(
               find.widgetWithText(
                 FilledButton,
-                'Confirmar e adicionar 3 cartas',
+                'Salvar na Coleção',
               ),
             )
             .onPressed,

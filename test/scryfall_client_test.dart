@@ -127,4 +127,37 @@ void main() {
     );
     expect(calls, 1);
   });
+
+  test('printsOf busca todas as impressões pelo nome exato', () async {
+    final api = ScryfallClient(
+      cache: MemoryCache(),
+      client: MockClient((request) async {
+        expect(request.url.path, '/cards/search');
+        expect(request.url.queryParameters['q'], '(!"Sol Ring") game:paper');
+        expect(request.url.queryParameters['unique'], 'prints');
+        expect(request.url.queryParameters['include_multilingual'], 'true');
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': 'sol-cmm',
+                'name': 'Sol Ring',
+                'set_name': 'Commander Masters',
+                'set': 'cmm',
+                'collector_number': '410',
+                'lang': 'en',
+                'games': ['paper'],
+                'finishes': ['nonfoil', 'foil'],
+              },
+            ],
+            'has_more': false,
+          }),
+          200,
+        );
+      }),
+    );
+    final res = await api.printsOf('Sol Ring');
+    expect(res.value.single.id, 'sol-cmm');
+    expect(() => api.printsOf('  '), throwsArgumentError);
+  });
 }

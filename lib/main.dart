@@ -11,6 +11,8 @@ Future<void> main() async {
       'Roboto Condensed — Copyright 2015 Google Inc.',
     ], await rootBundle.loadString('assets/fonts/Apache-2.0.txt'));
   });
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  if (!kIsWeb) {
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  }
   runApp(const MtgVaultApp());
 }

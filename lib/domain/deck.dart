@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'collection_card.dart';
+
 enum DeckFormat {
   commander('Commander / EDH', targetSize: 100, isSingleton: true, hasCommander: true),
   standard('Standard', targetSize: 60, isSingleton: false, hasCommander: false),
@@ -22,6 +24,49 @@ enum DeckFormat {
   final int targetSize;
   final bool isSingleton;
   final bool hasCommander;
+
+  static DeckFormat? tryParse(String? raw) {
+    final normalized = (raw ?? '')
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    if (normalized.isEmpty) return null;
+    return switch (normalized) {
+      'commander' ||
+      'commanderedh' ||
+      'edh' ||
+      'commanderprecons' ||
+      'duel' ||
+      'duelcommander' ||
+      '1v1commander' ||
+      'pauperedh' ||
+      'pedh' ||
+      'preedh' ||
+      'oathbreaker' ||
+      'cedh' => DeckFormat.commander,
+      'brawl' ||
+      'historicbrawl' ||
+      'standardbrawl' ||
+      'friendlybrawl' => DeckFormat.brawl,
+      'standard' || 'alchemy' || 'future' || 'futurestandard' => DeckFormat.standard,
+      'pioneer' || 'explorer' || 'historic' => DeckFormat.pioneer,
+      'modern' || 'timeless' => DeckFormat.modern,
+      'pauper' => DeckFormat.pauper,
+      'legacy' || 'premodern' || 'oldschool' => DeckFormat.legacy,
+      'vintage' => DeckFormat.vintage,
+      'casual' ||
+      'casuallivre' ||
+      'free' ||
+      'custom' ||
+      'none' ||
+      'gladiator' ||
+      'penny' ||
+      'pennydreadful' ||
+      'frontier' ||
+      'kitchentable' => DeckFormat.casual,
+      _ => null,
+    };
+  }
 }
 
 enum DeckZone {
@@ -162,6 +207,8 @@ class DeckCard {
     required String name,
     required String setCode,
     required String collectorNumber,
+    String language = 'en',
+    this.finish = CardFinish.nonfoil,
     this.zone = DeckZone.mainboard,
     this.quantity = 1,
     String primaryCategory = 'Outros',
@@ -174,6 +221,9 @@ class DeckCard {
        name = name.trim(),
        setCode = setCode.trim().toLowerCase(),
        collectorNumber = collectorNumber.trim(),
+       language = language.trim().isEmpty
+           ? 'en'
+           : language.trim().toLowerCase(),
        primaryCategory = primaryCategory.trim().isEmpty
            ? 'Outros'
            : primaryCategory.trim(),
@@ -195,6 +245,8 @@ class DeckCard {
   final String name;
   final String setCode;
   final String collectorNumber;
+  final String language;
+  final CardFinish finish;
   final DeckZone zone;
   final int quantity;
   final String primaryCategory;
@@ -256,9 +308,14 @@ class DeckCard {
 
   double? get unitPriceUsd {
     final prices = metadata['prices'];
-    return prices is Map
-        ? double.tryParse(prices['usd']?.toString() ?? '')
-        : null;
+    if (prices is! Map) return null;
+    final key = switch (finish) {
+      CardFinish.nonfoil => 'usd',
+      CardFinish.foil => 'usd_foil',
+      CardFinish.etched => 'usd_etched',
+    };
+    return double.tryParse(prices[key]?.toString() ?? '') ??
+        double.tryParse(prices['usd']?.toString() ?? '');
   }
 
   DeckCard copyWith({
@@ -268,6 +325,8 @@ class DeckCard {
     String? name,
     String? setCode,
     String? collectorNumber,
+    String? language,
+    CardFinish? finish,
     DeckZone? zone,
     int? quantity,
     String? primaryCategory,
@@ -283,6 +342,8 @@ class DeckCard {
     name: name ?? this.name,
     setCode: setCode ?? this.setCode,
     collectorNumber: collectorNumber ?? this.collectorNumber,
+    language: language ?? this.language,
+    finish: finish ?? this.finish,
     zone: zone ?? this.zone,
     quantity: quantity ?? this.quantity,
     primaryCategory: primaryCategory ?? this.primaryCategory,
@@ -300,6 +361,8 @@ class DeckCard {
     'name': name,
     'set_code': setCode,
     'collector_number': collectorNumber,
+    'language': language,
+    'finish': finish.name,
     'zone': zone.name,
     'quantity': quantity,
     'primary_category': primaryCategory,
@@ -317,6 +380,13 @@ class DeckCard {
     name: row['name'] as String,
     setCode: row['set_code'] as String,
     collectorNumber: row['collector_number'] as String,
+    language: (row['language'] as String?)?.trim().isNotEmpty == true
+        ? (row['language'] as String).trim().toLowerCase()
+        : 'en',
+    finish: CardFinish.values.firstWhere(
+      (f) => f.name == row['finish'],
+      orElse: () => CardFinish.nonfoil,
+    ),
     zone: DeckZone.values.firstWhere(
       (z) => z.name == row['zone'],
       orElse: () => DeckZone.mainboard,

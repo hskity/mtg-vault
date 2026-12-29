@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/collection_store.dart';
 import '../../data/scryfall_client.dart';
 import '../../domain/collection_card.dart';
+import '../../recognition/foil_detector.dart';
 import '../../recognition/print_resolver.dart';
 import '../shared/card_widgets.dart';
 import 'confirmation_screen.dart';
@@ -15,15 +16,36 @@ class RecognitionScreen extends StatelessWidget {
     required this.store,
     required this.api,
     this.initialFinish,
+    this.footerIndicatesFoil,
+    this.opticalSpecularityScore,
     this.onAdded,
   });
   final Recognition recognition;
   final CollectionStore store;
   final ScryfallClient api;
   final CardFinish? initialFinish;
+  final bool? footerIndicatesFoil;
+  final double? opticalSpecularityScore;
   final ValueChanged<int>? onAdded;
 
   Future<void> _select(BuildContext context, PrintCandidate candidate) async {
+    final foilRes = resolveCardFinish(
+      availableFinishes: candidate.card.finishes,
+      footerIndicatesFoil: footerIndicatesFoil,
+      opticalSpecularityScore: opticalSpecularityScore,
+    );
+    final chosenFinish =
+        initialFinish != null &&
+                footerIndicatesFoil == null &&
+                opticalSpecularityScore == null &&
+                candidate.card.finishes.contains(initialFinish!.name)
+            ? initialFinish
+            : foilRes.finish;
+    final notes = [
+      candidate.reason,
+      foilRes.reason,
+      if ((recognition.warning ?? '').isNotEmpty) recognition.warning!,
+    ].join('\n');
     final saved = await Navigator.push<CollectionCard>(
       context,
       MaterialPageRoute(
@@ -32,9 +54,9 @@ class RecognitionScreen extends StatelessWidget {
           store: store,
           stale: recognition.stale,
           confidence: candidate.confidence,
-          initialFinish: initialFinish,
+          initialFinish: chosenFinish,
           onAdded: onAdded,
-          recognitionNote: '${candidate.reason}\n${recognition.warning ?? ''}',
+          recognitionNote: notes,
           incorrectBuilder: (_) =>
               SearchScreen(store: store, api: api, onAdded: onAdded),
         ),

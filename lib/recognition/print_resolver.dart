@@ -543,7 +543,7 @@ class PrintResolver {
               candidates.any((c) => c.oracleId == card.oracleId) &&
               card.setCode == evidence.setCode &&
               canonicalNumber(card.collectorNumber) == evidence.number) {
-            return resolve(
+            return await resolve(
               OcrReading(
                 reading.text,
                 reading.lines,

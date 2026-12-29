@@ -1,5 +1,5 @@
 abstract final class CollectionSchema {
-  static const version = 7;
+  static const version = 8;
   static const createCollections =
       'CREATE TABLE collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK(length(trim(name)) > 0))';
   static const defaultCollection =
@@ -9,6 +9,10 @@ abstract final class CollectionSchema {
   static const addMetadata = 'ALTER TABLE collection ADD COLUMN card_json TEXT';
   static const addPriceDate =
       'ALTER TABLE collection ADD COLUMN price_date INTEGER';
+  static const addDeckCardLanguage =
+      "ALTER TABLE deck_cards ADD COLUMN language TEXT NOT NULL DEFAULT 'en'";
+  static const addDeckCardFinish =
+      "ALTER TABLE deck_cards ADD COLUMN finish TEXT NOT NULL DEFAULT 'nonfoil'";
 
   static const createCache = '''
 CREATE TABLE api_cache (
@@ -78,6 +82,8 @@ CREATE TABLE deck_cards (
   name TEXT NOT NULL,
   set_code TEXT NOT NULL DEFAULT '',
   collector_number TEXT NOT NULL DEFAULT '',
+  language TEXT NOT NULL DEFAULT 'en',
+  finish TEXT NOT NULL DEFAULT 'nonfoil',
   zone TEXT NOT NULL DEFAULT 'mainboard'
     CHECK(zone IN ('commander', 'mainboard', 'sideboard', 'maybeboard')),
   quantity INTEGER NOT NULL CHECK(quantity > 0),

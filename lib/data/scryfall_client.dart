@@ -83,6 +83,77 @@ class ScryfallClient {
     return ScryfallResult(card, stale: result.stale);
   }
 
+  /// Atualiza em lote impressões pelo Scryfall ID (`POST /cards/collection`, até 75 IDs por lote).
+  Future<List<CardPrint>> fetchCollectionPrintsBatch(
+    Iterable<String> scryfallIds, {
+    void Function(int fetched, int total)? onProgress,
+  }) async {
+    final uuidPattern = RegExp(r'^[0-9a-fA-F-]{36}$');
+    final uniqueIds = <String>[];
+    final seen = <String>{};
+    for (final raw in scryfallIds) {
+      final normalized = raw.trim().toLowerCase();
+      if (!uuidPattern.hasMatch(normalized)) continue;
+      if (seen.add(normalized)) {
+        uniqueIds.add(normalized);
+      }
+    }
+    if (uniqueIds.isEmpty) return const [];
+
+    final results = <CardPrint>[];
+    var processedIds = 0;
+    for (var i = 0; i < uniqueIds.length; i += 75) {
+      final end = (i + 75) < uniqueIds.length ? i + 75 : uniqueIds.length;
+      final chunk = uniqueIds.sublist(i, end);
+
+      _checkOpen();
+      final last = _lastRequest;
+      if (last != null) {
+        final wait = requestInterval - DateTime.now().difference(last);
+        if (wait > Duration.zero) {
+          await Future<void>.delayed(wait);
+        }
+      }
+      _checkOpen();
+      _lastRequest = DateTime.now();
+
+      final resp = await _client
+          .post(
+            Uri.https('api.scryfall.com', '/cards/collection'),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'User-Agent': 'MTGVault/0.1 (Android collection catalog)',
+            },
+            body: jsonEncode({
+              'identifiers': [
+                for (final id in chunk) {'id': id},
+              ],
+            }),
+          )
+          .timeout(requestTimeout);
+      if (resp.statusCode != 200) {
+        throw ScryfallException(
+          'Falha ao atualizar preços no Scryfall (${resp.statusCode}).',
+        );
+      }
+      final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (decoded is Map) {
+        final data = decoded['data'] as List? ?? const [];
+        for (final item in data) {
+          if (item is Map) {
+            try {
+              results.add(CardPrint(Map<String, dynamic>.from(item)));
+            } catch (_) {}
+          }
+        }
+      }
+      processedIds += chunk.length;
+      onProgress?.call(processedIds, uniqueIds.length);
+    }
+    return results;
+  }
+
   Future<ScryfallResult<CardPrint?>> exactPrint(
     String set,
     String number,
@@ -172,6 +243,17 @@ class ScryfallClient {
       throw ArgumentError('Oracle ID inválido.');
     }
     return searchPrints('oracleid:$oracleId');
+  }
+
+  Future<ScryfallResult<List<CardPrint>>> printsOf(
+    String name, {
+    int maxPages = 4,
+  }) {
+    final clean = name.trim().replaceAll('"', '').replaceAll('\\', '');
+    if (clean.isEmpty) {
+      throw ArgumentError('Nome obrigatório.');
+    }
+    return searchPrints('!"$clean"', maxPages: maxPages);
   }
 
   /// Busca aproximada identifica o Oracle; não determina impressão física.

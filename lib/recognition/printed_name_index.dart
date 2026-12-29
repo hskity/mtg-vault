@@ -1,10 +1,21 @@
 import 'dart:convert';
-import 'package:flutter/services.dart';
-import 'evidence.dart';
-import 'ocr_service.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'evidence.dart';
+import 'ocr_service.dart';
+
 final _kanaVariants = RegExp(r'[\uff61-\uff9f\u3099\u309a]');
+final _oracleIdPattern = RegExp(r'^[a-f0-9-]{36}$');
+final _affixKeyPattern = RegExp(r'^[a-z]{2}.*[a-z]{2}$');
+
+PrintedNameIndex _decodePrintedNameBytes(Uint8List bytes) {
+  return PrintedNameIndex.decode(
+    jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>,
+  );
+}
 
 String printedNameKey(String name, {bool foldAccents = true}) {
   const accents = 'àáâãäåèéêëìíîïòóôõöùúûüçñýÿ';
@@ -67,7 +78,7 @@ class PrintedNameIndex {
       final name = identity.englishName, oracle = identity.oracleId;
       if (title.isEmpty ||
           name.isEmpty ||
-          !RegExp(r'^[a-f0-9-]{36}$').hasMatch(oracle)) {
+          !_oracleIdPattern.hasMatch(oracle)) {
         throw const FormatException('Identidade de nome inválida.');
       }
       (_titles[oracle] ??= {}).add(title);
@@ -76,7 +87,7 @@ class PrintedNameIndex {
       (_names[key] ??= {})[oracle] = identity;
     }
     for (final key in _names.keys) {
-      if (key.length >= 6 && RegExp(r'^[a-z]{2}.*[a-z]{2}$').hasMatch(key)) {
+      if (key.length >= 6 && _affixKeyPattern.hasMatch(key)) {
         (_prefix[key.substring(0, 2)] ??= []).add(key);
         (_suffix[key.substring(key.length - 2)] ??= []).add(key);
       }
@@ -119,19 +130,17 @@ class PrintedNameIndex {
   }
 
   static Future<PrintedNameIndex> _load() async {
-    final bytes = await rootBundle.load(
+    final data = await rootBundle.load(
       'assets/catalogs/printed_names_031.json',
     );
-    return PrintedNameIndex.decode(
-      jsonDecode(
-            utf8.decode(
-              bytes.buffer.asUint8List(
-                bytes.offsetInBytes,
-                bytes.lengthInBytes,
-              ),
-            ),
-          )
-          as Map<String, dynamic>,
+    final bytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
+    return compute(
+      _decodePrintedNameBytes,
+      bytes,
+      debugLabel: 'PrintedNameIndex.decode',
     );
   }
 

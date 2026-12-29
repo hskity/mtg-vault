@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  sync-server-python:
+    name: Sync Server (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run sync server unit tests
+        working-directory: deploy/sync_server
+        run: python3 -m unittest test_server.py -v
+
+      - name: Validate PROTOCOL_VERSION and SERVER_FEATURES contract
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          sys.path.insert(0, "deploy/sync_server")
+          import server
+
+          sync_client = pathlib.Path("lib/data/sync_client.dart").read_text(encoding="utf-8")
+          proto_match = re.search(r"static const requiredProtocolVersion\s*=\s*(\d+);", sync_client)
+          assert proto_match, "requiredProtocolVersion not found in lib/data/sync_client.dart"
+          client_proto = int(proto_match.group(1))
+          assert server.PROTOCOL_VERSION >= client_proto, (
+              f"PROTOCOL_VERSION mismatch: server={server.PROTOCOL_VERSION} < client={client_proto}"
+          )
+
+          feats_match = re.search(
+              r"static const requiredFeatures\s*=\s*\[([^\]]*)\];",
+              sync_client,
+              re.DOTALL,
+          )
+          assert feats_match, "requiredFeatures not found in lib/data/sync_client.dart"
+          required_features = re.findall(r"'([^']+)'", feats_match.group(1))
+          missing = [f for f in required_features if f not in server.SERVER_FEATURES]
+          assert not missing, f"Missing required SERVER_FEATURES: {missing}"
+          print(
+              f"Contract OK: PROTOCOL_VERSION={server.PROTOCOL_VERSION}, "
+              f"SERVER_FEATURES={server.SERVER_FEATURES}"
+          )
+          PY
+
+  flutter-verify:
+    name: Flutter Analyze, Test & Web Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install SQLite3 native dev library
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dart/Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze codebase
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build Web release bundle
+        run: flutter build web --release

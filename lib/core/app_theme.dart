@@ -49,6 +49,21 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
       ),
       cardTheme: const CardThemeData(color: surface),
+      dialogTheme: const DialogThemeData(backgroundColor: surface),
+      bottomSheetTheme: const BottomSheetThemeData(
+        constraints: BoxConstraints(maxWidth: 680),
+      ),
+      scrollbarTheme: ScrollbarThemeData(
+        thumbVisibility: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.dragged)
+              ? true
+              : null,
+        ),
+        thickness: WidgetStateProperty.all(8),
+        radius: const Radius.circular(8),
+      ),
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: surface,
         contentTextStyle: TextStyle(color: foreground),
@@ -72,6 +87,69 @@ abstract final class AppTheme {
         titleLarge: heading(text.titleLarge),
         titleMedium: heading(text.titleMedium),
       ),
+    );
+  }
+}
+
+/// Centers block or scrollable page sections at [maxWidth] on wide displays.
+class ResponsivePageBody extends StatelessWidget {
+  const ResponsivePageBody({
+    super.key,
+    required this.child,
+    this.maxWidth = 1080,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final Widget child;
+  final double maxWidth;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: SizedBox(
+          width: double.infinity,
+          child: Padding(padding: padding, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// Constrains a sliver's cross-axis width while keeping viewport scrollbars
+/// anchored at the outer edge of the [CustomScrollView].
+class DesktopConstrainedSliver extends StatelessWidget {
+  const DesktopConstrainedSliver({
+    super.key,
+    required this.sliver,
+    this.maxWidth = 1120,
+    this.minHorizontalPadding = 16,
+    this.top = 0,
+    this.bottom = 0,
+  });
+
+  final Widget sliver;
+  final double maxWidth;
+  final double minHorizontalPadding;
+  final double top;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final extra = (constraints.crossAxisExtent - maxWidth) / 2;
+        final horizontal = extra > minHorizontalPadding
+            ? extra
+            : minHorizontalPadding;
+        return SliverPadding(
+          padding: EdgeInsets.fromLTRB(horizontal, top, horizontal, bottom),
+          sliver: sliver,
+        );
+      },
     );
   }
 }

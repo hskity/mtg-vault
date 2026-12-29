@@ -58,13 +58,13 @@ class _PrintDetailsScreenState extends State<PrintDetailsScreen> {
             final url = card.imageUri;
             if (url == null) return null;
             try {
-              final file = await OfficialImages.load(
+              final bytes = await OfficialImages.loadBytes(
                 url,
               ).timeout(const Duration(seconds: 2));
-              if (file == null) return null;
+              if (bytes == null) return null;
               return <String, Object>{
                 'id': card.id,
-                'bytes': await file.readAsBytes(),
+                'bytes': bytes,
               };
             } catch (_) {
               return null;

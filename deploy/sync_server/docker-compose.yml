@@ -8,13 +8,24 @@ services:
     ports:
       - "192.168.15.4:8090:8090"
     environment:
-      - SYNC_SECRET=troque-por-uma-chave-secreta-longa
-      - ALLOW_REGISTRATION=true
+      # Deixe vazio para gerar e persistir automaticamente uma chave de 256 bits em /data/.sync_secret
+      - SYNC_SECRET=${SYNC_SECRET:-}
+      # Chave dedicada para cifrar tokens de integração (Archidekt) em repouso; vazio gera /data/.archidekt_secret
+      - ARCHIDEKT_KEY_SECRET=${ARCHIDEKT_KEY_SECRET:-}
+      - ALLOW_REGISTRATION=false
       - SYNC_DB_PATH=/data/mtg_sync.db
+      # Exige Bearer token em /proxy/deck e /ocr/* por padrão
+      - REQUIRE_AUTH_FOR_TOOLS=${REQUIRE_AUTH_FOR_TOOLS:-true}
+      # Lista separada por vírgulas de origens CORS permitidas; vazio = apenas localhost / mesmo host
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-}
+      # IPs de proxy reverso confiáveis para X-Forwarded-For / X-Real-IP
+      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-127.0.0.1,::1}
+      # TTL do token de acesso em segundos (padrão: 3600s / 1h)
+      - SYNC_TOKEN_TTL_SECONDS=${SYNC_TOKEN_TTL_SECONDS:-3600}
     volumes:
       - /DATA/AppData/mtg-vault-sync/server.py:/app/server.py:ro
       - /DATA/AppData/mtg-vault-sync/data:/data
-    mem_limit: 128m
+    mem_limit: 512m
     x-casaos:
       ports:
         - container: "8090"

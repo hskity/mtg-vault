@@ -46,7 +46,8 @@ class SessionReviewScreen extends StatefulWidget {
 class _SessionReviewScreenState extends State<SessionReviewScreen> {
   late final List<ScanDraft> _drafts = List.of(widget.drafts);
   final _selected = <String>{};
-  bool _busy = false, _checking = false, _cancelChecks = false;
+  final Set<String> _savingDraftIds = {};
+  bool _busy = false, _pickingDestination = false, _checking = false, _cancelChecks = false;
   String _checkStatus = "";
   bool _onlyPending = false;
   int _defaultGeneration = 0;
@@ -72,9 +73,10 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
   }
 
   Future<void> _edit(ScanDraft draft, VoidCallback change) async {
+    if (_savingDraftIds.contains(draft.id)) return;
     final before = draft.toRow();
     setState(() {
-      _busy = true;
+      _savingDraftIds.add(draft.id);
       change();
     });
     try {
@@ -94,11 +96,77 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
       if (i >= 0) _drafts[i] = ScanDraft.fromRow(before);
       if (mounted) showError(context, 'Não foi possível guardar a alteração.');
     } finally {
-      if (mounted)
+      _savingDraftIds.remove(draft.id);
+      if (mounted) {
         setState(() {
           _pruneSelection();
-          _busy = false;
         });
+      }
+    }
+  }
+
+  Future<void> _resolveNextPending() async {
+    final nextPending = _drafts.where((d) => !d.ready).firstOrNull;
+    if (nextPending == null) return;
+    final reasons = nextPending.pendingReasons;
+    if (reasons.contains(ScanPendingReason.unidentified) ||
+        reasons.contains(ScanPendingReason.edition) ||
+        reasons.contains(ScanPendingReason.inferred)) {
+      await _choose(nextPending);
+      return;
+    }
+    if (nextPending.selected != null && !nextPending.finishValid) {
+      final validFinishes = [
+        for (final finish in CardFinish.values)
+          if (nextPending.selected!.finishes.contains(finish.name)) finish,
+      ];
+      if (validFinishes.length == 1) {
+        final onlyFinish = validFinishes.single;
+        await _edit(nextPending, () {
+          nextPending.foil = onlyFinish != CardFinish.nonfoil;
+          nextPending.etched = onlyFinish == CardFinish.etched;
+        });
+      } else if (validFinishes.isNotEmpty) {
+        final chosen = await showModalBottomSheet<CardFinish>(
+          context: context,
+          showDragHandle: true,
+          builder: (ctx) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: Text(
+                    'Acabamento de ${nextPending.selected!.displayName}',
+                    style: Theme.of(ctx).textTheme.titleMedium,
+                  ),
+                  subtitle: const Text(
+                    'Escolha um acabamento disponível para esta edição',
+                  ),
+                ),
+                for (final finish in validFinishes)
+                  ListTile(
+                    leading: const Icon(Icons.auto_awesome_outlined),
+                    title: Text(finishLabel(finish)),
+                    onTap: () => Navigator.pop(ctx, finish),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (chosen != null && mounted) {
+          await _edit(nextPending, () {
+            nextPending.foil = chosen != CardFinish.nonfoil;
+            nextPending.etched = chosen == CardFinish.etched;
+          });
+        }
+      } else {
+        await _choose(nextPending);
+      }
+      return;
+    }
+    if (reasons.contains(ScanPendingReason.reprints) &&
+        nextPending.selected != null) {
+      await _verifyPrints(target: nextPending);
     }
   }
 
@@ -643,86 +711,87 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
     }
   }
 
-  Future<void> _save() async {
-    if (_busy || _drafts.isEmpty || _drafts.any((d) => !d.ready)) return;
-    setState(() => _busy = true);
+  Future<void> _commitToDeckId(
+    int deckId, {
+    DeckZone zone = DeckZone.mainboard,
+  }) async {
+    final count = await widget.store.commitScanDraftsToDeck(
+      deckId: deckId,
+      zone: zone,
+    );
+    ScanTelemetry.emit('review_commit_done', {'count': count});
+    OfficialImages.prefetch(_drafts.map((d) => d.selected?.thumbnailUri));
+    if (mounted) Navigator.pop(context, count);
+  }
+
+  bool get _canCommit =>
+      !_busy &&
+      !_pickingDestination &&
+      _savingDraftIds.isEmpty &&
+      _drafts.isNotEmpty &&
+      !_drafts.any((d) => !d.ready);
+
+  Future<void> _runCommitFlow(Future<void> Function() action) async {
+    if (!_canCommit) return;
+    setState(() => _pickingDestination = true);
     try {
-      if (widget.targetDeckId != null) {
-        final count = await widget.store.commitScanDraftsToDeck(
-          deckId: widget.targetDeckId!,
-          zone: widget.targetDeckZone,
-        );
-        ScanTelemetry.emit('review_commit_done', {'count': count});
-        OfficialImages.prefetch(_drafts.map((d) => d.selected?.thumbnailUri));
-        if (mounted) Navigator.pop(context, count);
-        return;
-      }
-
-      final mode = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (context) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.collections_bookmark_outlined),
-                title: const Text('Salvar em uma Coleção'),
-                onTap: () => Navigator.pop(context, 'collection'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.style_outlined),
-                title: const Text('Adicionar ou criar um Deck'),
-                subtitle: const Text('Auto-categoriza estilo Archidekt'),
-                onTap: () => Navigator.pop(context, 'deck'),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (mode == null || !mounted) return;
-
-      if (mode == 'deck') {
-        final deck = await chooseOrCreateDeck(context, widget.store);
-        if (deck == null || !mounted) return;
-        final count = await widget.store.commitScanDraftsToDeck(
-          deckId: deck.id!,
-        );
-        ScanTelemetry.emit('review_commit_done', {'count': count});
-        OfficialImages.prefetch(_drafts.map((d) => d.selected?.thumbnailUri));
-        if (mounted) Navigator.pop(context, count);
-        return;
-      }
-
-      final destination = await chooseCollection(context, widget.store);
-      if (destination == null || !mounted) return;
-      final count = await widget.store.commitScanDrafts(
-        collectionId: destination.id,
-      );
-      for (final draft in _drafts) {
-        ScanTelemetry.emit('collection_committed', {
-          'draft_id': draft.id,
-          'print_id': draft.selected?.id,
-          'collection_id': destination.id,
-        });
-      }
-      ScanTelemetry.emit('review_commit_done', {'count': count});
-      OfficialImages.prefetch(_drafts.map((d) => d.selected?.thumbnailUri));
-      if (mounted) Navigator.pop(context, count);
+      await action();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         showError(
           context,
           'Não foi possível salvar o lote. As leituras continuam guardadas.',
         );
+      }
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _pruneSelection();
+          _pickingDestination = false;
           _busy = false;
         });
+      }
     }
   }
+
+  Future<void> _saveToDeck() => _runCommitFlow(() async {
+    final deck = await chooseOrCreateDeck(
+      context,
+      widget.store,
+      api: widget.api,
+    );
+    if (deck == null || deck.id == null || !mounted) return;
+    setState(() => _busy = true);
+    await _commitToDeckId(deck.id!);
+  });
+
+  Future<void> _saveToCollection() => _runCommitFlow(() async {
+    final destination = await chooseCollection(context, widget.store);
+    if (destination == null || !mounted) return;
+    setState(() => _busy = true);
+    final count = await widget.store.commitScanDrafts(
+      collectionId: destination.id,
+    );
+    for (final draft in _drafts) {
+      ScanTelemetry.emit('collection_committed', {
+        'draft_id': draft.id,
+        'print_id': draft.selected?.id,
+        'collection_id': destination.id,
+      });
+    }
+    ScanTelemetry.emit('review_commit_done', {'count': count});
+    OfficialImages.prefetch(_drafts.map((d) => d.selected?.thumbnailUri));
+    if (mounted) Navigator.pop(context, count);
+  });
+
+  Future<void> _save() => _runCommitFlow(() async {
+    if (widget.targetDeckId == null) return;
+    setState(() => _busy = true);
+    await _commitToDeckId(
+      widget.targetDeckId!,
+      zone: widget.targetDeckZone,
+    );
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -750,14 +819,15 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
         body: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
               child: Text(
                 '${_drafts.length} leituras · $pending pendentes de revisão',
               ),
             ),
             Wrap(
               alignment: WrapAlignment.center,
-              spacing: 8,
+              spacing: 6,
+              runSpacing: 2,
               children: [
                 FilterChip(
                   label: const Text('Somente pendentes'),
@@ -784,11 +854,21 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                           : 'Selecionar todas',
                     ),
                   ),
-                if (pending > 0)
+                if (pending > 0) ...[
                   TextButton(
                     onPressed: _busy ? null : _viewPending,
                     child: Text('Ver pendências ($pending)'),
                   ),
+                  FilledButton.tonalIcon(
+                    key: const Key('session-review-next-pending'),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: _busy ? null : _resolveNextPending,
+                    icon: const Icon(Icons.skip_next_rounded, size: 18),
+                    label: const Text('Resolver próxima'),
+                  ),
+                ],
               ],
             ),
             if (_onlyPending && pending == 0)
@@ -946,7 +1026,8 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                                 ),
                               if (d.selected != null && !d.finishValid)
                                 PopupMenuButton<CardFinish>(
-                                  enabled: !_busy,
+                                  enabled:
+                                      !_busy && !_savingDraftIds.contains(d.id),
                                   tooltip: 'Corrigir acabamento',
                                   itemBuilder: (_) => [
                                     for (final finish in CardFinish.values)
@@ -979,7 +1060,10 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                               contentPadding: EdgeInsets.zero,
                               title: const Text('Foil'),
                               value: d.foil,
-                              onChanged: _busy || d.selected == null
+                              onChanged:
+                                  _busy ||
+                                      _savingDraftIds.contains(d.id) ||
+                                      d.selected == null
                                   ? null
                                   : (v) => _edit(d, () {
                                       d.foil = v!;
@@ -997,9 +1081,77 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                               title: const Text('Etched foil'),
                               value: d.etched,
                               onChanged:
-                                  _busy || !card.finishes.contains('foil')
+                                  _busy ||
+                                      _savingDraftIds.contains(d.id) ||
+                                      !card.finishes.contains('foil')
                                   ? null
                                   : (v) => _edit(d, () => d.etched = v!),
+                            ),
+                          if (d.selected != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: SegmentedButton<CardFinish>(
+                                key: ValueKey('review-finish-toggle-${d.id}'),
+                                style: SegmentedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                showSelectedIcon: false,
+                                emptySelectionAllowed: true,
+                                segments: [
+                                  ButtonSegment(
+                                    value: CardFinish.nonfoil,
+                                    label: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('Normal'),
+                                    ),
+                                    enabled: d.selected!.finishes.contains(
+                                      'nonfoil',
+                                    ),
+                                  ),
+                                  ButtonSegment(
+                                    value: CardFinish.foil,
+                                    label: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('Foil'),
+                                    ),
+                                    enabled: d.selected!.finishes.contains(
+                                      'foil',
+                                    ),
+                                  ),
+                                  ButtonSegment(
+                                    value: CardFinish.etched,
+                                    label: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('Etched'),
+                                    ),
+                                    enabled: d.selected!.finishes.contains(
+                                      'etched',
+                                    ),
+                                  ),
+                                ],
+                                selected: d.finishValid
+                                    ? <CardFinish>{d.finish}
+                                    : const <CardFinish>{},
+                                onSelectionChanged:
+                                    _busy || _savingDraftIds.contains(d.id)
+                                    ? null
+                                    : (values) {
+                                        if (values.isEmpty) return;
+                                        final chosen = values.single;
+                                        if (!d.selected!.finishes.contains(
+                                          chosen.name,
+                                        )) {
+                                          return;
+                                        }
+                                        _edit(d, () {
+                                          d.foil = chosen != CardFinish.nonfoil;
+                                          d.etched =
+                                              chosen == CardFinish.etched;
+                                        });
+                                      },
+                              ),
                             ),
                           if (d.selected != null && !d.finishValid)
                             const Text(
@@ -1023,19 +1175,59 @@ class _SessionReviewScreenState extends State<SessionReviewScreen> {
                       Text(
                         '$pending cartas impedem salvar. Use Ver pendências para corrigir cada motivo.',
                       ),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: _busy || pending > 0 || _drafts.isEmpty
-                            ? null
-                            : _save,
-                        child: Text(
-                          _busy
-                              ? 'Salvando…'
-                              : 'Confirmar e adicionar ${_drafts.length} cartas',
+                    if (widget.targetDeckId == null)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                              ),
+                              onPressed: _canCommit ? _saveToDeck : null,
+                              icon: const Icon(Icons.style_outlined, size: 18),
+                              label: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('Salvar em Deck'),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                              ),
+                              onPressed: _canCommit ? _saveToCollection : null,
+                              icon: const Icon(
+                                Icons.collections_bookmark_outlined,
+                                size: 18,
+                              ),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  _busy ? 'Salvando…' : 'Salvar na Coleção',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: _canCommit ? _save : null,
+                          child: Text(
+                            _busy
+                                ? 'Salvando…'
+                                : 'Confirmar e adicionar ${_drafts.length} cartas',
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),

@@ -168,6 +168,57 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                         _updateFinish();
                       }),
               ),
+            const SizedBox(height: 8),
+            SegmentedButton<CardFinish>(
+              key: const ValueKey('confirmation-finish-toggle'),
+              style: SegmentedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              showSelectedIcon: false,
+              emptySelectionAllowed: true,
+              segments: [
+                ButtonSegment(
+                  value: CardFinish.nonfoil,
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Normal'),
+                  ),
+                  enabled: card.finishes.contains('nonfoil'),
+                ),
+                ButtonSegment(
+                  value: CardFinish.foil,
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Foil'),
+                  ),
+                  enabled: card.finishes.contains('foil'),
+                ),
+                ButtonSegment(
+                  value: CardFinish.etched,
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Etched'),
+                  ),
+                  enabled: card.finishes.contains('etched'),
+                ),
+              ],
+              selected: _finish == null
+                  ? const <CardFinish>{}
+                  : <CardFinish>{_finish!},
+              onSelectionChanged: _saving
+                  ? null
+                  : (values) {
+                      if (values.isEmpty) return;
+                      final chosen = values.single;
+                      if (!card.finishes.contains(chosen.name)) return;
+                      setState(() {
+                        _finish = chosen;
+                        _foil = chosen != CardFinish.nonfoil;
+                        _etched = chosen == CardFinish.etched;
+                      });
+                    },
+            ),
             const SizedBox(height: 16),
             TextField(
               controller: _quantity,

@@ -23,10 +23,60 @@ abstract final class DeckCategorizer {
     'Outros',
   ];
 
+  /// Retorna `true` para categorias de comandante ('Commander' ou 'Comandante').
+  static bool isCommanderCategory(String category) {
+    final lower = category.trim().toLowerCase();
+    return lower == 'commander' || lower == 'comandante';
+  }
+
   /// Ordem sugerida para exibição no construtor de decks.
   static int sortOrder(String category) {
+    if (isCommanderCategory(category)) return -1;
     final index = defaultCategories.indexOf(category);
     return index >= 0 ? index : defaultCategories.length;
+  }
+
+  /// Compara categorias respeitando Comandante sempre no topo, ordem customizada e ordem padrão.
+  static int compareCategories(
+    String a,
+    String b, {
+    List<String> customOrder = const [],
+  }) {
+    if (a == b) return 0;
+    final aCommander = isCommanderCategory(a);
+    final bCommander = isCommanderCategory(b);
+    if (aCommander != bCommander) {
+      return aCommander ? -1 : 1;
+    }
+    if (aCommander && bCommander) {
+      return a.toLowerCase().compareTo(b.toLowerCase());
+    }
+
+    final ia = customOrder.indexOf(a);
+    final ib = customOrder.indexOf(b);
+    if (ia >= 0 && ib >= 0) {
+      return ia.compareTo(ib);
+    }
+
+    final hasExplicitOrder = customOrder.any(defaultCategories.contains);
+    if (hasExplicitOrder) {
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+    }
+
+    int rank(String category) {
+      if (isCommanderCategory(category)) return -1;
+      if (category == 'Outros') return defaultCategories.length + 1000;
+      final defaultIdx = defaultCategories.indexOf(category);
+      if (defaultIdx >= 0) return defaultIdx;
+      final customIdx = customOrder.indexOf(category);
+      if (customIdx >= 0) return defaultCategories.length + customIdx;
+      return defaultCategories.length + customOrder.length + 1;
+    }
+
+    final rankDiff = rank(a).compareTo(rank(b));
+    if (rankDiff != 0) return rankDiff;
+    return a.toLowerCase().compareTo(b.toLowerCase());
   }
 
   /// Metas de referência para Commander (100 cartas), usadas nas estatísticas.
@@ -298,7 +348,9 @@ abstract final class DeckListCodec {
       }
       if (line.startsWith('//') || line.startsWith('#')) {
         final header = line.replaceFirst(RegExp(r'^[/#]+\s*'), '').trim();
-        if (header.isNotEmpty) sectionCategory = _mapSectionCategory(header);
+        if (header.isNotEmpty && !_isMetadataComment(header)) {
+          sectionCategory = _mapSectionCategory(header);
+        }
         continue;
       }
 
@@ -472,6 +524,28 @@ abstract final class DeckListCodec {
     }
     result.add(current.toString());
     return result;
+  }
+
+  static bool _isMetadataComment(String header) {
+    final lower = header.toLowerCase();
+    if (lower.startsWith('name:') ||
+        lower.startsWith('nome:') ||
+        lower.startsWith('deck:') ||
+        lower.startsWith('deck name:') ||
+        lower.startsWith('format:') ||
+        lower.startsWith('formato:') ||
+        lower.startsWith('tags:') ||
+        lower.startsWith('description:') ||
+        lower.startsWith('descrição:') ||
+        lower.startsWith('notas:')) {
+      return true;
+    }
+    final titleFormat = RegExp(r'^.+\(([^)]+)\)$').firstMatch(header);
+    if (titleFormat != null &&
+        DeckFormat.tryParse(titleFormat.group(1)) != null) {
+      return true;
+    }
+    return false;
   }
 
   static String _mapSectionCategory(String header) {

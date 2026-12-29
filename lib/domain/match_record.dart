@@ -6,6 +6,7 @@ import 'deck.dart';
 
 enum WinType {
   combat('Combate'),
+  commanderDamage('Dano de Comandante'),
   combo('Combo'),
   alternative('Alternativo'),
   draw('Empate'),
@@ -230,6 +231,42 @@ class MatchRecord {
     'notes': notes,
     'updated_at': updatedAt.toUtc().millisecondsSinceEpoch,
   };
+
+  Map<String, dynamic> toJson() => {
+    'played_at': playedAt.toUtc().millisecondsSinceEpoch,
+    'duration_seconds': durationSeconds,
+    'winner_name': winnerName,
+    'win_type': winType.name,
+    'player_count': playerCount,
+    'participants': [for (final p in participants) p.toJson()],
+    'notes': notes,
+    'updated_at': updatedAt.toUtc().millisecondsSinceEpoch,
+  };
+
+  factory MatchRecord.fromJson(Map<String, dynamic> json) {
+    final playedAtMs = (json['played_at'] as num?)?.toInt() ?? 0;
+    final updatedAtMs = (json['updated_at'] as num?)?.toInt() ?? playedAtMs;
+    final rawParticipants = json['participants'] as List? ?? const [];
+    final parsedParticipants = [
+      for (final item in rawParticipants.whereType<Map>())
+        MatchParticipant.fromJson(item.cast<String, dynamic>()),
+    ];
+    return MatchRecord(
+      playedAt: DateTime.fromMillisecondsSinceEpoch(playedAtMs, isUtc: true),
+      durationSeconds: (json['duration_seconds'] as num?)?.toInt() ?? 0,
+      winnerName: (json['winner_name'] as String? ?? '').trim(),
+      winType: WinType.values.firstWhere(
+        (w) => w.name == (json['win_type'] as String? ?? ''),
+        orElse: () => WinType.combat,
+      ),
+      playerCount:
+          (json['player_count'] as num?)?.toInt() ??
+          (parsedParticipants.isNotEmpty ? parsedParticipants.length : 4),
+      participants: parsedParticipants,
+      notes: (json['notes'] as String? ?? '').trim(),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(updatedAtMs, isUtc: true),
+    );
+  }
 
   factory MatchRecord.fromRow(Map<String, Object?> row) {
     var parsedParticipants = const <MatchParticipant>[];
