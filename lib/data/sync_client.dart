@@ -198,7 +198,7 @@ class SyncClient {
   static const localLanServerUrl = 'http://192.168.15.4:8090';
   static const externalTunnelServerUrl =
       'https://skity-midia.tail04bcb5.ts.net:8443';
-  static const _lanFailoverTimeout = Duration(seconds: 3);
+  static const _lanFailoverTimeout = Duration(milliseconds: 1200);
 
   /// Retorna a URL oficial alternativa para failover automático (`LAN ↔ Túnel`),
   /// ou `null` para URLs customizadas/locais de teste.
@@ -233,6 +233,16 @@ class SyncClient {
             !isPrivateLanUrl(rawFallback))
         ? null
         : rawFallback;
+    // On HTTPS Web pages (e.g. GitHub Pages), browsers block plain HTTP LAN requests
+    // as mixed content. Jump straight to the HTTPS tunnel fallback when available.
+    if (kIsWeb &&
+        Uri.base.scheme == 'https' &&
+        primary.startsWith('http://') &&
+        fallback != null &&
+        fallback.startsWith('https://')) {
+      final response = await send(fallback, defaultTimeout);
+      return (response: response, resolvedBase: fallback);
+    }
     final primaryTimeout = (fallback != null && primary == localLanServerUrl)
         ? (_lanFailoverTimeout < defaultTimeout
               ? _lanFailoverTimeout

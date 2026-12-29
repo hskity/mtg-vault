@@ -454,6 +454,10 @@ void main() {
           () => find.text('Entrar na sua conta').evaluate().isNotEmpty,
         );
 
+        expect(find.text('Endereço do servidor'), findsNothing);
+        await tester.tap(find.text('Configuração avançada'));
+        await tester.pumpAndSettle();
+
         final serverField = find.widgetWithText(
           TextField,
           'Endereço do servidor',
@@ -477,7 +481,7 @@ void main() {
     );
 
     testWidgets(
-      'connected SyncScreen shows switch chips and updates session serverUrl in 1 tap',
+      'connected SyncScreen hides internal server URLs and protocol clutter',
       (tester) async {
         final store = await _openWidgetIsolatedStore(tester);
         await tester.runAsync(
@@ -516,28 +520,12 @@ void main() {
 
         expect(
           find.text('Alternância automática Wi-Fi ↔ externo ativa'),
-          findsOneWidget,
+          findsNothing,
         );
-
-        await tester.tap(find.byKey(const ValueKey('sync-switch-tunnel')));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text(SyncClient.externalTunnelServerUrl), findsOneWidget);
-        final updated = (await tester.runAsync(syncClient.loadSession))!;
-        expect(updated.serverUrl, SyncClient.externalTunnelServerUrl);
-
-        await tester.tap(find.byKey(const ValueKey('sync-switch-lan')));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text(SyncClient.localLanServerUrl), findsOneWidget);
-        final reverted = (await tester.runAsync(syncClient.loadSession))!;
-        expect(reverted.serverUrl, SyncClient.localLanServerUrl);
+        expect(find.text(SyncClient.localLanServerUrl), findsNothing);
+        expect(find.text(SyncClient.externalTunnelServerUrl), findsNothing);
+        expect(find.byKey(const ValueKey('sync-switch-tunnel')), findsNothing);
+        expect(find.byKey(const ValueKey('sync-switch-lan')), findsNothing);
       },
     );
   });

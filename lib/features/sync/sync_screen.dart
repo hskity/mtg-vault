@@ -51,17 +51,10 @@ class _SyncScreenState extends State<SyncScreen> {
       await _client.logout();
       session = null;
     }
-    final targetUrl = session?.serverUrl ?? _server.text.trim();
-    ServerHealthStatus? health;
-    if (targetUrl.isNotEmpty) {
-      try {
-        health = await _client.checkServerHealth(targetUrl);
-      } catch (_) {}
-    }
     if (!mounted) return;
     setState(() {
       _session = session;
-      _serverHealth = health;
+      _serverHealth = null;
       if (session != null) {
         _server.text = session.serverUrl;
         _username.text = session.username;
@@ -73,6 +66,7 @@ class _SyncScreenState extends State<SyncScreen> {
       _loading = false;
     });
     if (session != null) {
+      unawaited(_refreshServerHealth(session.serverUrl));
       unawaited(_refreshArchidektStatus(session));
     }
   }
@@ -95,7 +89,7 @@ class _SyncScreenState extends State<SyncScreen> {
         _archidektStatus = status;
         _archidektLoading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted ||
           _session?.serverUrl != session.serverUrl ||
           _session?.token != session.token) {
@@ -103,7 +97,7 @@ class _SyncScreenState extends State<SyncScreen> {
       }
       setState(() {
         _archidektLoading = false;
-        _archidektError = error.toString();
+        _archidektError = 'Não foi possível verificar o status do Archidekt.';
       });
     }
   }
@@ -125,24 +119,18 @@ class _SyncScreenState extends State<SyncScreen> {
       _server.text = url;
       _serverHealth = null;
     });
-    unawaited(_refreshServerHealth(url));
   }
 
-  Future<void> _switchConnectedServer(String url) async {
-    final session = _session;
-    if (session == null || _busy) return;
-    if (session.serverUrl == url) return;
-    final updated = await _client.switchSessionServerUrl(session, url);
-    if (!mounted) return;
-    setState(() {
-      _session = updated;
-      _server.text = updated.serverUrl;
-      _serverHealth = null;
-      _archidektStatus = null;
-      _archidektError = null;
-    });
-    unawaited(_refreshServerHealth(updated.serverUrl));
-    unawaited(_refreshArchidektStatus(updated));
+  String _formatSyncTime(int lastSyncMs) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(
+      lastSyncMs,
+      isUtc: true,
+    ).toLocal();
+    final day = dt.day.toString().padLeft(2, '0');
+    final month = dt.month.toString().padLeft(2, '0');
+    final hour = dt.hour.toString().padLeft(2, '0');
+    final minute = dt.minute.toString().padLeft(2, '0');
+    return '$day/$month/${dt.year} $hour:$minute';
   }
 
   Future<void> _submitAuth() async {
@@ -561,53 +549,12 @@ class _SyncScreenState extends State<SyncScreen> {
                         Text('Entrar na sua conta', style: text.titleLarge),
                         const SizedBox(height: 6),
                         Text(
-                          'Conecte-se ao seu servidor MTG Vault Sync (CasaOS) para acessar seus decks de qualquer aparelho.',
+                          'Acesse seus decks e sua coleção sincronizados na nuvem.',
                           style: text.bodyMedium?.copyWith(
                             color: AppTheme.muted,
                           ),
                         ),
                         const SizedBox(height: 16),
-                        TextField(
-                          controller: _server,
-                          enabled: !_busy,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Endereço do servidor',
-                            hintText: 'http://192.168.15.4:8090',
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            ChoiceChip(
-                              key: const ValueKey('sync-preset-lan'),
-                              label: const Text('Casa (LAN)'),
-                              selected:
-                                  _server.text.trim() ==
-                                  SyncClient.localLanServerUrl,
-                              onSelected: _busy
-                                  ? null
-                                  : (_) => _selectServerPreset(
-                                      SyncClient.localLanServerUrl,
-                                    ),
-                            ),
-                            ChoiceChip(
-                              key: const ValueKey('sync-preset-tunnel'),
-                              label: const Text('Fora de casa (Túnel)'),
-                              selected:
-                                  _server.text.trim() ==
-                                  SyncClient.externalTunnelServerUrl,
-                              onSelected: _busy
-                                  ? null
-                                  : (_) => _selectServerPreset(
-                                      SyncClient.externalTunnelServerUrl,
-                                    ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
                         TextField(
                           controller: _username,
                           enabled: !_busy,
@@ -626,13 +573,67 @@ class _SyncScreenState extends State<SyncScreen> {
                         const SizedBox(height: 18),
                         FilledButton(
                           onPressed: _busy ? null : _submitAuth,
-                          child: const Text('Entrar'),
+                          child: _busy
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('Entrar'),
                         ),
                         const SizedBox(height: 12),
-                        Text(
-                          'Contas são criadas pelo administrador do servidor.',
-                          textAlign: TextAlign.center,
-                          style: text.bodySmall?.copyWith(color: AppTheme.muted),
+                        ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: const EdgeInsets.only(bottom: 8),
+                          title: Text(
+                            'Configuração avançada',
+                            style: text.bodySmall?.copyWith(
+                              color: AppTheme.muted,
+                            ),
+                          ),
+                          children: [
+                            TextField(
+                              controller: _server,
+                              enabled: !_busy,
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                labelText: 'Endereço do servidor',
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                ChoiceChip(
+                                  key: const ValueKey('sync-preset-lan'),
+                                  label: const Text('Casa (LAN)'),
+                                  selected:
+                                      _server.text.trim() ==
+                                      SyncClient.localLanServerUrl,
+                                  onSelected: _busy
+                                      ? null
+                                      : (_) => _selectServerPreset(
+                                          SyncClient.localLanServerUrl,
+                                        ),
+                                ),
+                                ChoiceChip(
+                                  key: const ValueKey('sync-preset-tunnel'),
+                                  label: const Text('Fora de casa (Túnel)'),
+                                  selected:
+                                      _server.text.trim() ==
+                                      SyncClient.externalTunnelServerUrl,
+                                  onSelected: _busy
+                                      ? null
+                                      : (_) => _selectServerPreset(
+                                          SyncClient.externalTunnelServerUrl,
+                                        ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ] else ...[
                         Card(
@@ -645,95 +646,31 @@ class _SyncScreenState extends State<SyncScreen> {
                                   'Conectado como ${_session!.username}',
                                   style: text.titleMedium,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _session!.serverUrl,
-                                  style: text.bodySmall?.copyWith(
-                                    color: AppTheme.muted,
-                                  ),
-                                ),
-                                if (_session!.serverUrl ==
-                                        SyncClient.localLanServerUrl ||
-                                    _session!.serverUrl ==
-                                        SyncClient.externalTunnelServerUrl) ...[
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 6,
-                                    children: [
-                                      ChoiceChip(
-                                        key: const ValueKey('sync-switch-lan'),
-                                        label: const Text('Casa (LAN)'),
-                                        visualDensity: VisualDensity.compact,
-                                        selected:
-                                            _session!.serverUrl ==
-                                            SyncClient.localLanServerUrl,
-                                        onSelected: _busy
-                                            ? null
-                                            : (_) => _switchConnectedServer(
-                                                SyncClient.localLanServerUrl,
-                                              ),
-                                      ),
-                                      ChoiceChip(
-                                        key: const ValueKey(
-                                          'sync-switch-tunnel',
-                                        ),
-                                        label: const Text(
-                                          'Fora de casa (Túnel)',
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                        selected:
-                                            _session!.serverUrl ==
-                                            SyncClient.externalTunnelServerUrl,
-                                        onSelected: _busy
-                                            ? null
-                                            : (_) => _switchConnectedServer(
-                                                SyncClient
-                                                    .externalTunnelServerUrl,
-                                              ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Alternância automática Wi-Fi ↔ externo ativa',
-                                    style: text.bodySmall?.copyWith(
-                                      color: AppTheme.muted,
-                                    ),
-                                  ),
-                                ],
                                 if (_session!.lastSyncMs != null) ...[
                                   const SizedBox(height: 4),
                                   Text(
-                                    'Última sincronização: ${DateTime.fromMillisecondsSinceEpoch(_session!.lastSyncMs!, isUtc: true).toLocal()}',
+                                    'Última sincronização: ${_formatSyncTime(_session!.lastSyncMs!)}',
                                     style: text.bodySmall?.copyWith(
                                       color: AppTheme.muted,
                                     ),
                                   ),
                                 ],
-                                if (_serverHealth != null) ...[
+                                if (_serverHealth != null &&
+                                    !_serverHealth!.isCompatible) ...[
                                   const SizedBox(height: 8),
                                   Row(
                                     children: [
-                                      Icon(
-                                        _serverHealth!.isCompatible
-                                            ? Icons.verified_outlined
-                                            : Icons.warning_amber_rounded,
+                                      const Icon(
+                                        Icons.warning_amber_rounded,
                                         size: 16,
-                                        color: _serverHealth!.isCompatible
-                                            ? Colors.greenAccent
-                                            : Colors.orangeAccent,
+                                        color: Colors.orangeAccent,
                                       ),
                                       const SizedBox(width: 6),
                                       Expanded(
                                         child: Text(
-                                          _serverHealth!.isCompatible
-                                              ? 'Servidor sincronizado (protocolo v${_serverHealth!.protocolVersion})'
-                                              : 'Servidor desatualizado (v${_serverHealth!.protocolVersion}) — atualize o server.py no CasaOS',
+                                          'Atualização do servidor necessária para sincronização completa.',
                                           style: text.bodySmall?.copyWith(
-                                            color: _serverHealth!.isCompatible
-                                                ? Colors.greenAccent
-                                                : Colors.orangeAccent,
+                                            color: Colors.orangeAccent,
                                           ),
                                         ),
                                       ),
