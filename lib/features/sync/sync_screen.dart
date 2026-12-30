@@ -334,8 +334,8 @@ class _SyncScreenState extends State<SyncScreen> {
     final userCtrl = TextEditingController(
       text: _archidektStatus?.archidektUsername ?? '',
     );
-    final tokenCtrl = TextEditingController();
-    final credentials = await showDialog<({String username, String token})>(
+    final passwordCtrl = TextEditingController();
+    final credentials = await showDialog<({String username, String password})>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Conectar Archidekt'),
@@ -345,7 +345,7 @@ class _SyncScreenState extends State<SyncScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Informe seu usuário e token da API do Archidekt para habilitar push automático de decks.',
+                'Entre com seu e-mail (ou usuário) e senha do Archidekt para habilitar a sincronização automática de decks. Sua senha não é salva — apenas a sessão criptografada.',
                 style: Theme.of(
                   ctx,
                 ).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
@@ -355,24 +355,25 @@ class _SyncScreenState extends State<SyncScreen> {
                 controller: userCtrl,
                 textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
-                  labelText: 'Usuário do Archidekt (opcional)',
+                  labelText: 'E-mail ou usuário do Archidekt',
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
-                controller: tokenCtrl,
+                controller: passwordCtrl,
                 obscureText: true,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) {
-                  final token = tokenCtrl.text.trim();
-                  if (token.isEmpty) return;
+                  final username = userCtrl.text.trim();
+                  final password = passwordCtrl.text;
+                  if (username.isEmpty || password.isEmpty) return;
                   Navigator.pop(ctx, (
-                    username: userCtrl.text.trim(),
-                    token: token,
+                    username: username,
+                    password: password,
                   ));
                 },
                 decoration: const InputDecoration(
-                  labelText: 'Token do Archidekt',
+                  labelText: 'Senha do Archidekt',
                 ),
               ),
             ],
@@ -385,14 +386,15 @@ class _SyncScreenState extends State<SyncScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final token = tokenCtrl.text.trim();
-              if (token.isEmpty) {
-                showError(ctx, 'Informe o token do Archidekt.');
+              final username = userCtrl.text.trim();
+              final password = passwordCtrl.text;
+              if (username.isEmpty || password.isEmpty) {
+                showError(ctx, 'Informe seu e-mail/usuário e senha do Archidekt.');
                 return;
               }
               Navigator.pop(ctx, (
-                username: userCtrl.text.trim(),
-                token: token,
+                username: username,
+                password: password,
               ));
             },
             child: const Text('Conectar'),
@@ -401,15 +403,15 @@ class _SyncScreenState extends State<SyncScreen> {
       ),
     );
     userCtrl.dispose();
-    tokenCtrl.dispose();
+    passwordCtrl.dispose();
 
     if (credentials == null) return;
     setState(() => _busy = true);
     try {
       final status = await _client.connectArchidekt(
         session,
-        token: credentials.token,
         archidektUsername: credentials.username,
+        password: credentials.password,
       );
       if (!mounted) return;
       setState(() {

@@ -3258,20 +3258,82 @@ class SyncHandler(BaseHTTPRequestHandler):
             if not claims:
                 self._send(401, {"error": "Não autorizado."})
                 return
-            token = str(data.get("token") or "").strip()
-            if not token:
-                self._send(400, {"error": "Token do Archidekt obrigatório."})
-                return
+            token = str(data.get("token") or data.get("access_key") or "").strip()
             raw_username = (
                 data.get("archidekt_username")
                 if "archidekt_username" in data
-                else data.get("username")
+                else (data.get("email") or data.get("username"))
             )
             archidekt_username = (
                 str(raw_username).strip()
                 if raw_username is not None and str(raw_username).strip()
                 else None
             )
+            password = str(data.get("password") or "")
+            if not token and password:
+                if not archidekt_username:
+                    self._send(
+                        400,
+                        {"error": "Informe o e-mail ou usuário do Archidekt."},
+                    )
+                    return
+                login_payload = (
+                    {"email": archidekt_username, "password": password}
+                    if "@" in archidekt_username
+                    else {"username": archidekt_username, "password": password}
+                )
+                login_req = urllib.request.Request(
+                    f"{ARCHIDEKT_BASE_URL}/api/rest-auth/login/",
+                    data=json.dumps(login_payload).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "User-Agent": "MTGVaultSync/1.0",
+                    },
+                    method="POST",
+                )
+                try:
+                    with _archidekt_open(login_req, timeout=15) as resp:
+                        login_body = json.loads(resp.read().decode("utf-8"))
+                except urllib.error.HTTPError as err:
+                    if err.code in (400, 401, 403):
+                        self._send(
+                            401,
+                            {
+                                "error": "Usuário/e-mail ou senha do Archidekt inválidos."
+                            },
+                        )
+                        return
+                    self._send(
+                        502,
+                        {"error": f"Falha ao autenticar no Archidekt ({err.code})."},
+                    )
+                    return
+                except Exception:
+                    self._send(
+                        502,
+                        {"error": "Não foi possível conectar ao Archidekt agora."},
+                    )
+                    return
+                token = str(
+                    login_body.get("token")
+                    or login_body.get("access_token")
+                    or login_body.get("key")
+                    or ""
+                ).strip()
+                user_obj = login_body.get("user")
+                if isinstance(user_obj, dict) and str(
+                    user_obj.get("username") or ""
+                ).strip():
+                    archidekt_username = str(user_obj["username"]).strip()
+            if not token:
+                self._send(
+                    400,
+                    {
+                        "error": "Informe usuário/e-mail e senha do Archidekt."
+                    },
+                )
+                return
             encrypted = encrypt_integration_token(token)
             now = int(time.time())
             with DB_LOCK:
