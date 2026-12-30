@@ -60,3 +60,8 @@ Nenhuma atualização do app (APK ou Web) pode ser liberada sem garantir sincron
    python3 tools/release_sync.py --deploy-server --build-apk --install-adb
    ```
    O script bloqueia automaticamente o build do APK caso o servidor Sync no CasaOS esteja desatualizado em relação ao app.
+
+
+## Autonomia de Correções e Versionamento (Git)
+- **Correções diretas:** ao identificar erros ou ajustes necessários para cumprir a demanda (ou falhas surgidas durante o desenvolvimento/CI), aplicar a correção diretamente sem perguntar. Só consultar o usuário se a mudança alterar a experiência esperada.
+- **Versionamento contínuo:** sempre commitar alterações verificadas em commits claros e enviar para o remoto `github` (`git push github main`) ao final de cada entrega para garantir histórico e backup completos.
