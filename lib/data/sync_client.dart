@@ -18,6 +18,8 @@ class SyncSession {
     this.refreshToken,
     this.lastSyncMs,
     this.mustChangePassword = false,
+    this.email,
+    this.emailVerified = false,
   });
 
   final String serverUrl;
@@ -26,6 +28,8 @@ class SyncSession {
   final String? refreshToken;
   final int? lastSyncMs;
   final bool mustChangePassword;
+  final String? email;
+  final bool emailVerified;
 
   SyncSession copyWith({
     String? serverUrl,
@@ -34,6 +38,8 @@ class SyncSession {
     String? refreshToken,
     int? lastSyncMs,
     bool? mustChangePassword,
+    String? email,
+    bool? emailVerified,
   }) => SyncSession(
     serverUrl: serverUrl ?? this.serverUrl,
     username: username ?? this.username,
@@ -41,6 +47,8 @@ class SyncSession {
     refreshToken: refreshToken ?? this.refreshToken,
     lastSyncMs: lastSyncMs ?? this.lastSyncMs,
     mustChangePassword: mustChangePassword ?? this.mustChangePassword,
+    email: email ?? this.email,
+    emailVerified: emailVerified ?? this.emailVerified,
   );
 
   Map<String, dynamic> toJson() => {
@@ -51,6 +59,8 @@ class SyncSession {
       'refresh_token': refreshToken,
     'last_sync_ms': lastSyncMs,
     'must_change_password': mustChangePassword,
+    if (email != null && email!.isNotEmpty) 'email': email,
+    'email_verified': emailVerified,
   };
 
   factory SyncSession.fromJson(Map<String, dynamic> json) => SyncSession(
@@ -60,6 +70,10 @@ class SyncSession {
     refreshToken: (json['refresh_token'] as String?)?.trim(),
     lastSyncMs: (json['last_sync_ms'] as num?)?.toInt(),
     mustChangePassword: json['must_change_password'] == true,
+    email: (json['email'] as String?)?.trim(),
+    emailVerified: json.containsKey('email_verified')
+        ? json['email_verified'] == true
+        : true,
   );
 }
 
@@ -465,12 +479,19 @@ class SyncClient {
     final nextToken = (body['token'] as String?)?.trim() ?? '';
     if (nextToken.isEmpty) return null;
     final nextRefresh = (body['refresh_token'] as String?)?.trim();
+    final nextEmail = (body['email'] as String?)?.trim();
     final updated = session.copyWith(
       serverUrl: res.resolvedBase,
       token: nextToken,
       refreshToken: (nextRefresh != null && nextRefresh.isNotEmpty)
           ? nextRefresh
           : session.refreshToken,
+      email: (nextEmail != null && nextEmail.isNotEmpty)
+          ? nextEmail
+          : session.email,
+      emailVerified: body.containsKey('email_verified')
+          ? body['email_verified'] == true
+          : session.emailVerified,
     );
     await _saveSession(updated);
     return updated;
@@ -532,6 +553,10 @@ class SyncClient {
       token: body['token'] as String,
       refreshToken: (body['refresh_token'] as String?)?.trim(),
       mustChangePassword: body['must_change_password'] == true,
+      email: (body['email'] as String?)?.trim(),
+      emailVerified: body.containsKey('email_verified')
+          ? body['email_verified'] == true
+          : true,
     );
     await _saveSession(session);
     return session;
@@ -582,6 +607,138 @@ class SyncClient {
     );
     await _saveSession(updated);
     return updated;
+  }
+
+  Future<void> requestEmailVerification(
+    SyncSession session,
+    String email,
+  ) async {
+    final res = await _sendWithFailover(
+      session.serverUrl,
+      (base, timeout) => _client
+          .post(
+            Uri.parse('$base/auth/email/request-verification'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(timeout),
+      defaultTimeout: const Duration(seconds: 15),
+    );
+    final response = res.response;
+    final body = _decodeMap(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        body['error'] as String? ??
+            'Erro ao enviar código de verificação (${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<SyncSession> confirmEmailVerification(
+    SyncSession session, {
+    required String email,
+    required String code,
+  }) async {
+    final res = await _sendWithFailover(
+      session.serverUrl,
+      (base, timeout) => _client
+          .post(
+            Uri.parse('$base/auth/email/confirm'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode({
+              'email': email.trim(),
+              'code': code.trim(),
+            }),
+          )
+          .timeout(timeout),
+      defaultTimeout: const Duration(seconds: 12),
+    );
+    final response = res.response;
+    final body = _decodeMap(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        body['error'] as String? ??
+            'Erro ao confirmar e-mail (${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    final confirmedEmail = (body['email'] as String?)?.trim();
+    final updated = session.copyWith(
+      serverUrl: res.resolvedBase,
+      email: (confirmedEmail != null && confirmedEmail.isNotEmpty)
+          ? confirmedEmail
+          : email.trim(),
+      emailVerified: true,
+    );
+    await _saveSession(updated);
+    return updated;
+  }
+
+  Future<String> forgotPassword({
+    required String serverUrl,
+    required String identifier,
+  }) async {
+    final res = await _sendWithFailover(
+      serverUrl,
+      (base, timeout) => _client
+          .post(
+            Uri.parse('$base/auth/password/forgot'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'identifier': identifier.trim()}),
+          )
+          .timeout(timeout),
+      defaultTimeout: const Duration(seconds: 15),
+    );
+    final response = res.response;
+    final body = _decodeMap(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        body['error'] as String? ??
+            'Erro ao solicitar recuperação de senha (${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    return body['message'] as String? ??
+        'Se a conta existir e tiver um e-mail verificado, enviaremos um código de recuperação.';
+  }
+
+  Future<void> resetPassword({
+    required String serverUrl,
+    required String identifier,
+    required String code,
+    required String newPassword,
+  }) async {
+    final res = await _sendWithFailover(
+      serverUrl,
+      (base, timeout) => _client
+          .post(
+            Uri.parse('$base/auth/password/reset'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'identifier': identifier.trim(),
+              'code': code.trim(),
+              'new_password': newPassword,
+            }),
+          )
+          .timeout(timeout),
+      defaultTimeout: const Duration(seconds: 12),
+    );
+    final response = res.response;
+    final body = _decodeMap(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncException(
+        body['error'] as String? ??
+            'Erro ao redefinir senha (${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
   }
 
   Future<int> pushDecks(SyncSession session) async {

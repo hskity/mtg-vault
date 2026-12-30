@@ -15,6 +15,7 @@ import re
 import secrets
 import select
 import shutil
+import smtplib
 import socket
 import sqlite3
 import subprocess
@@ -27,6 +28,7 @@ import urllib.parse
 import urllib.request
 from collections import OrderedDict, deque
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DB_PATH = os.environ.get("SYNC_DB_PATH", "/data/mtg_sync.db")
@@ -49,10 +51,19 @@ MAX_PENDING_TRADE_INTERESTS = 100
 RATE_LIMIT_LOGIN_PER_MIN = int(os.environ.get("RATE_LIMIT_LOGIN_PER_MIN", "15"))
 RATE_LIMIT_REGISTER_PER_MIN = int(os.environ.get("RATE_LIMIT_REGISTER_PER_MIN", "10"))
 RATE_LIMIT_PASSWORD_PER_MIN = int(os.environ.get("RATE_LIMIT_PASSWORD_PER_MIN", "10"))
+RATE_LIMIT_EMAIL_PER_MIN = int(os.environ.get("RATE_LIMIT_EMAIL_PER_MIN", "10"))
 RATE_LIMIT_OCR_PER_MIN = int(os.environ.get("RATE_LIMIT_OCR_PER_MIN", "15"))
 RATE_LIMIT_TRADE_INTEREST_PER_MIN = int(
     os.environ.get("RATE_LIMIT_TRADE_INTEREST_PER_MIN", "20")
 )
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587") or "587")
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASS = os.environ.get("SMTP_PASS", "")
+SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
+SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "true").strip().lower() != "false"
+EMAIL_CODE_TTL_SECONDS = int(os.environ.get("EMAIL_CODE_TTL_SECONDS", "900"))
+EMAIL_SENDER = None
 LOGIN_MAX_FAILURES = int(os.environ.get("LOGIN_MAX_FAILURES", "5"))
 LOGIN_LOCKOUT_BASE_SECONDS = float(os.environ.get("LOGIN_LOCKOUT_BASE_SECONDS", "30"))
 LOGIN_LOCKOUT_MAX_SECONDS = float(os.environ.get("LOGIN_LOCKOUT_MAX_SECONDS", "300"))
@@ -280,7 +291,9 @@ def init_db(db_path: str | None = None) -> sqlite3.Connection:
             salt TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             must_change_password INTEGER NOT NULL DEFAULT 0,
-            token_version INTEGER NOT NULL DEFAULT 1
+            token_version INTEGER NOT NULL DEFAULT 1,
+            email TEXT,
+            email_verified INTEGER NOT NULL DEFAULT 0
         )
         """
     )
@@ -295,6 +308,29 @@ def init_db(db_path: str | None = None) -> sqlite3.Connection:
         conn.execute(
             "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1"
         )
+    if "email" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN email TEXT")
+    if "email_verified" not in user_cols:
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0"
+        )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS email_codes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            purpose TEXT NOT NULL,
+            target_email TEXT NOT NULL,
+            code_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used_at INTEGER,
+            created_at INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_email_codes_user_purpose ON email_codes(user_id, purpose)"
+    )
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS refresh_tokens (
@@ -1504,6 +1540,91 @@ def validate_password_strength(password: str) -> str | None:
     if len(password) < MIN_PASSWORD_LENGTH:
         return f"A senha deve ter pelo menos {MIN_PASSWORD_LENGTH} caracteres."
     return None
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class SmtpNotConfiguredError(RuntimeError):
+    """Erro levantado quando o servidor SMTP não está configurado."""
+
+
+def _normalize_email(raw: str) -> str:
+    return raw.strip().lower()
+
+
+def _is_valid_email(email: str) -> bool:
+    return bool(email and len(email) <= 254 and _EMAIL_RE.match(email))
+
+
+def _generate_email_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def _hash_email_code(code: str) -> str:
+    return hashlib.sha256(code.strip().encode("utf-8")).hexdigest()
+
+
+def _smtp_config() -> dict:
+    host = SMTP_HOST or os.environ.get("SMTP_HOST", "").strip()
+    port_raw = os.environ.get("SMTP_PORT", "").strip()
+    port = int(port_raw) if port_raw else SMTP_PORT
+    user = SMTP_USER or os.environ.get("SMTP_USER", "").strip()
+    password = SMTP_PASS or os.environ.get("SMTP_PASS", "")
+    sender = (
+        SMTP_FROM
+        or os.environ.get("SMTP_FROM", "").strip()
+        or user
+        or "noreply@mtgvault.local"
+    )
+    tls_raw = os.environ.get("SMTP_USE_TLS", "").strip().lower()
+    use_tls = SMTP_USE_TLS if not tls_raw else tls_raw != "false"
+    return {
+        "host": host,
+        "port": port,
+        "user": user,
+        "password": password,
+        "from": sender,
+        "use_tls": use_tls,
+    }
+
+
+def _ensure_email_delivery_configured() -> None:
+    if EMAIL_SENDER is not None:
+        return
+    if not _smtp_config()["host"]:
+        raise SmtpNotConfiguredError(
+            "Serviço de e-mail (SMTP) não configurado no servidor."
+        )
+
+
+def send_email(to_email: str, subject: str, body_text: str) -> None:
+    """Envia um e-mail via hook de teste (EMAIL_SENDER) ou servidor SMTP configurado."""
+    if EMAIL_SENDER is not None:
+        EMAIL_SENDER(to_email, subject, body_text)
+        return
+    cfg = _smtp_config()
+    if not cfg["host"]:
+        raise SmtpNotConfiguredError(
+            "Serviço de e-mail (SMTP) não configurado no servidor."
+        )
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = cfg["from"]
+    msg["To"] = to_email
+    msg.set_content(body_text)
+    if cfg["port"] == 465 and cfg["use_tls"]:
+        with smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=15) as smtp:
+            if cfg["user"] and cfg["password"]:
+                smtp.login(cfg["user"], cfg["password"])
+            smtp.send_message(msg)
+    else:
+        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=15) as smtp:
+            if cfg["use_tls"]:
+                smtp.starttls()
+            if cfg["user"] and cfg["password"]:
+                smtp.login(cfg["user"], cfg["password"])
+            smtp.send_message(msg)
 
 
 def _hash_refresh_token(raw_token: str) -> str:
@@ -3566,11 +3687,14 @@ class SyncHandler(BaseHTTPRequestHandler):
             new_refresh = ""
             uname = ""
             must_change = False
+            user_email = None
+            email_verified = False
             with DB_LOCK:
                 row = DB.execute(
                     """
                     SELECT rt.id, rt.user_id, rt.username, rt.expires_at, rt.revoked, rt.device,
-                           u.must_change_password, COALESCE(u.token_version, 1)
+                           u.must_change_password, COALESCE(u.token_version, 1),
+                           u.email, COALESCE(u.email_verified, 0)
                     FROM refresh_tokens rt
                     JOIN users u ON u.id = rt.user_id
                     WHERE rt.token_hash = ?
@@ -3586,6 +3710,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                     device = str(data.get("device") or row[5] or "")
                     must_change = bool(row[6])
                     tv = int(row[7])
+                    user_email = row[8]
+                    email_verified = bool(row[9])
                     DB.execute(
                         "UPDATE refresh_tokens SET revoked = 1 WHERE id = ?",
                         (rt_id,),
@@ -3605,6 +3731,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                     "token": new_access,
                     "refresh_token": new_refresh,
                     "must_change_password": must_change,
+                    "email": user_email,
+                    "email_verified": email_verified,
                 },
             )
             return
@@ -3644,6 +3772,306 @@ class SyncHandler(BaseHTTPRequestHandler):
                 DB.commit()
             if not claims and not revoked_any:
                 self._send(401, {"error": "Refresh token inválido."})
+                return
+            self._send(200, {"ok": True})
+            return
+
+        if route == "/auth/email/request-verification":
+            if not self._check_rate_limit("email_verify", RATE_LIMIT_EMAIL_PER_MIN):
+                self._send(
+                    429,
+                    {"error": "Muitas tentativas de verificação de e-mail. Aguarde um minuto."},
+                )
+                return
+            claims = self._auth_user()
+            if not claims:
+                self._send(401, {"error": "Não autorizado."})
+                return
+            email = _normalize_email(str(data.get("email", "")))
+            if not _is_valid_email(email):
+                self._send(400, {"error": "Informe um e-mail válido."})
+                return
+            try:
+                _ensure_email_delivery_configured()
+            except SmtpNotConfiguredError as exc:
+                self._send(503, {"error": str(exc)})
+                return
+            now = int(time.time())
+            code = _generate_email_code()
+            code_hash = _hash_email_code(code)
+            conflict_err: tuple[int, dict] | None = None
+            with DB_LOCK:
+                existing = DB.execute(
+                    "SELECT id FROM users WHERE LOWER(email) = ? AND COALESCE(email_verified, 0) = 1 AND id != ?",
+                    (email, claims["uid"]),
+                ).fetchone()
+                if existing:
+                    conflict_err = (
+                        409,
+                        {"error": "Este e-mail já está vinculado a outra conta."},
+                    )
+                else:
+                    DB.execute(
+                        """
+                        UPDATE email_codes
+                        SET used_at = ?
+                        WHERE user_id = ? AND purpose = 'verify_email' AND used_at IS NULL
+                        """,
+                        (now, claims["uid"]),
+                    )
+                    DB.execute(
+                        """
+                        INSERT INTO email_codes (user_id, purpose, target_email, code_hash, expires_at, created_at)
+                        VALUES (?, 'verify_email', ?, ?, ?, ?)
+                        """,
+                        (claims["uid"], email, code_hash, now + EMAIL_CODE_TTL_SECONDS, now),
+                    )
+                    DB.commit()
+            if conflict_err is not None:
+                self._send(conflict_err[0], conflict_err[1])
+                return
+            try:
+                send_email(
+                    email,
+                    "MTG Vault — Código de verificação de e-mail",
+                    (
+                        f"Olá, {claims['sub']}!\n\n"
+                        f"Seu código de verificação de e-mail no MTG Vault é: {code}\n\n"
+                        "Este código expira em 15 minutos. "
+                        "Se você não solicitou esta verificação, ignore esta mensagem."
+                    ),
+                )
+            except SmtpNotConfiguredError as exc:
+                self._send(503, {"error": str(exc)})
+                return
+            except Exception:
+                self._send(502, {"error": "Falha ao enviar e-mail de verificação."})
+                return
+            self._send(200, {"ok": True, "email": email})
+            return
+
+        if route == "/auth/email/confirm":
+            if not self._check_rate_limit("email_verify", RATE_LIMIT_EMAIL_PER_MIN):
+                self._send(
+                    429,
+                    {"error": "Muitas tentativas de verificação de e-mail. Aguarde um minuto."},
+                )
+                return
+            claims = self._auth_user()
+            if not claims:
+                self._send(401, {"error": "Não autorizado."})
+                return
+            email = _normalize_email(str(data.get("email", "")))
+            code = str(data.get("code", "")).strip()
+            if not _is_valid_email(email) or not code:
+                self._send(400, {"error": "Informe e-mail e código de verificação."})
+                return
+            now = int(time.time())
+            provided_hash = _hash_email_code(code)
+            confirm_err: tuple[int, dict] | None = None
+            with DB_LOCK:
+                existing = DB.execute(
+                    "SELECT id FROM users WHERE LOWER(email) = ? AND COALESCE(email_verified, 0) = 1 AND id != ?",
+                    (email, claims["uid"]),
+                ).fetchone()
+                if existing:
+                    confirm_err = (
+                        409,
+                        {"error": "Este e-mail já está vinculado a outra conta."},
+                    )
+                else:
+                    code_row = DB.execute(
+                        """
+                        SELECT id, code_hash
+                        FROM email_codes
+                        WHERE user_id = ?
+                          AND purpose = 'verify_email'
+                          AND target_email = ?
+                          AND used_at IS NULL
+                          AND expires_at >= ?
+                        ORDER BY id DESC
+                        LIMIT 1
+                        """,
+                        (claims["uid"], email, now),
+                    ).fetchone()
+                    if not code_row or not hmac.compare_digest(
+                        provided_hash, str(code_row[1])
+                    ):
+                        confirm_err = (400, {"error": "Código inválido ou expirado."})
+                    else:
+                        DB.execute(
+                            "UPDATE email_codes SET used_at = ? WHERE id = ?",
+                            (now, int(code_row[0])),
+                        )
+                        DB.execute(
+                            "UPDATE users SET email = ?, email_verified = 1 WHERE id = ?",
+                            (email, claims["uid"]),
+                        )
+                        DB.commit()
+            if confirm_err is not None:
+                self._send(confirm_err[0], confirm_err[1])
+                return
+            self._send(200, {"ok": True, "email": email, "email_verified": True})
+            return
+
+        if route == "/auth/password/forgot":
+            if not self._check_rate_limit("password_forgot", RATE_LIMIT_EMAIL_PER_MIN):
+                self._send(
+                    429,
+                    {"error": "Muitas solicitações de recuperação. Aguarde um minuto."},
+                )
+                return
+            identifier = str(data.get("identifier", "")).strip()
+            if not identifier:
+                self._send(400, {"error": "Informe usuário ou e-mail."})
+                return
+            try:
+                _ensure_email_delivery_configured()
+            except SmtpNotConfiguredError as exc:
+                self._send(503, {"error": str(exc)})
+                return
+            norm_email = _normalize_email(identifier)
+            now = int(time.time())
+            target_to_send: tuple[str, str, str] | None = None
+            with DB_LOCK:
+                user_row = DB.execute(
+                    """
+                    SELECT id, username, email, COALESCE(email_verified, 0)
+                    FROM users
+                    WHERE username = ? OR (LOWER(email) = ? AND COALESCE(email_verified, 0) = 1)
+                    LIMIT 1
+                    """,
+                    (identifier, norm_email),
+                ).fetchone()
+                if user_row and int(user_row[3]) == 1 and user_row[2]:
+                    uid = int(user_row[0])
+                    uname = str(user_row[1])
+                    uemail = str(user_row[2])
+                    code = _generate_email_code()
+                    code_hash = _hash_email_code(code)
+                    DB.execute(
+                        """
+                        UPDATE email_codes
+                        SET used_at = ?
+                        WHERE user_id = ? AND purpose = 'reset_password' AND used_at IS NULL
+                        """,
+                        (now, uid),
+                    )
+                    DB.execute(
+                        """
+                        INSERT INTO email_codes (user_id, purpose, target_email, code_hash, expires_at, created_at)
+                        VALUES (?, 'reset_password', ?, ?, ?, ?)
+                        """,
+                        (uid, uemail, code_hash, now + EMAIL_CODE_TTL_SECONDS, now),
+                    )
+                    DB.commit()
+                    target_to_send = (uemail, uname, code)
+            if target_to_send is not None:
+                uemail, uname, code = target_to_send
+                try:
+                    send_email(
+                        uemail,
+                        "MTG Vault — Recuperação de senha",
+                        (
+                            f"Olá, {uname}!\n\n"
+                            f"Seu código para redefinir a senha no MTG Vault é: {code}\n\n"
+                            "Este código expira em 15 minutos. "
+                            "Se você não solicitou a recuperação de senha, ignore esta mensagem."
+                        ),
+                    )
+                except SmtpNotConfiguredError as exc:
+                    self._send(503, {"error": str(exc)})
+                    return
+                except Exception:
+                    self._send(502, {"error": "Falha ao enviar e-mail de recuperação."})
+                    return
+            self._send(
+                200,
+                {
+                    "ok": True,
+                    "message": "Se a conta existir e tiver um e-mail verificado, enviaremos um código de recuperação.",
+                },
+            )
+            return
+
+        if route == "/auth/password/reset":
+            if not self._check_rate_limit("password_reset", RATE_LIMIT_PASSWORD_PER_MIN):
+                self._send(
+                    429,
+                    {"error": "Muitas tentativas de redefinição de senha. Aguarde um minuto."},
+                )
+                return
+            identifier = str(data.get("identifier", "")).strip()
+            code = str(data.get("code", "")).strip()
+            new_pw = str(data.get("new_password", ""))
+            if not identifier or not code or not new_pw:
+                self._send(
+                    400,
+                    {"error": "Informe usuário/e-mail, código e nova senha."},
+                )
+                return
+            pw_strength_err = validate_password_strength(new_pw)
+            if pw_strength_err:
+                self._send(400, {"error": pw_strength_err})
+                return
+            norm_email = _normalize_email(identifier)
+            now = int(time.time())
+            provided_hash = _hash_email_code(code)
+            reset_err: tuple[int, dict] | None = None
+            with DB_LOCK:
+                user_row = DB.execute(
+                    """
+                    SELECT id, COALESCE(token_version, 1), COALESCE(email_verified, 0)
+                    FROM users
+                    WHERE username = ? OR (LOWER(email) = ? AND COALESCE(email_verified, 0) = 1)
+                    LIMIT 1
+                    """,
+                    (identifier, norm_email),
+                ).fetchone()
+                if not user_row or int(user_row[2]) != 1:
+                    reset_err = (400, {"error": "Código inválido ou expirado."})
+                else:
+                    uid = int(user_row[0])
+                    new_tv = int(user_row[1]) + 1
+                    code_row = DB.execute(
+                        """
+                        SELECT id, code_hash
+                        FROM email_codes
+                        WHERE user_id = ?
+                          AND purpose = 'reset_password'
+                          AND used_at IS NULL
+                          AND expires_at >= ?
+                        ORDER BY id DESC
+                        LIMIT 1
+                        """,
+                        (uid, now),
+                    ).fetchone()
+                    if not code_row or not hmac.compare_digest(
+                        provided_hash, str(code_row[1])
+                    ):
+                        reset_err = (400, {"error": "Código inválido ou expirado."})
+                    else:
+                        new_salt = secrets.token_hex(16)
+                        new_hash = hash_password(new_pw, new_salt)
+                        DB.execute(
+                            "UPDATE email_codes SET used_at = ? WHERE id = ?",
+                            (now, int(code_row[0])),
+                        )
+                        DB.execute(
+                            """
+                            UPDATE users
+                            SET password_hash = ?, salt = ?, must_change_password = 0, token_version = ?
+                            WHERE id = ?
+                            """,
+                            (new_hash, new_salt, new_tv, uid),
+                        )
+                        DB.execute(
+                            "UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?",
+                            (uid,),
+                        )
+                        DB.commit()
+            if reset_err is not None:
+                self._send(reset_err[0], reset_err[1])
                 return
             self._send(200, {"ok": True})
             return
@@ -3693,6 +4121,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                     "token": token,
                     "refresh_token": refresh_tok,
                     "must_change_password": False,
+                    "email": None,
+                    "email_verified": False,
                 },
             )
             return
@@ -3722,7 +4152,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 row = DB.execute(
                     """
                     SELECT id, username, password_hash, salt, must_change_password,
-                           COALESCE(token_version, 1)
+                           COALESCE(token_version, 1), email, COALESCE(email_verified, 0)
                     FROM users
                     WHERE username = ?
                     """,
@@ -3747,6 +4177,8 @@ class SyncHandler(BaseHTTPRequestHandler):
                     "token": make_token(row[0], row[1], token_version=int(row[5])),
                     "refresh_token": refresh_tok,
                     "must_change_password": bool(row[4]),
+                    "email": row[6],
+                    "email_verified": bool(row[7]),
                 },
             )
             return

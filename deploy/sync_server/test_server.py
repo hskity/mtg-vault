@@ -2828,5 +2828,349 @@ class SyncServerArchidektIntegrationTests(unittest.TestCase):
         self.assertEqual(captured["body"], payload)
 
 
+class SyncServerEmailAndRecoveryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self._db_path = os.path.join(self._tmp.name, "test.db")
+        self._prev_db = server.DB
+        self._prev_allow_reg = server.ALLOW_REGISTRATION
+        self._prev_email_sender = server.EMAIL_SENDER
+        self._prev_smtp_host = server.SMTP_HOST
+        server.DB = server.init_db(self._db_path)
+        server.ALLOW_REGISTRATION = True
+        server.EMAIL_SENDER = None
+        server.SMTP_HOST = ""
+        self._httpd = server.SyncHTTPServer(("127.0.0.1", 0), server.SyncHandler)
+        self._port = self._httpd.server_address[1]
+        self._thread = threading.Thread(
+            target=self._httpd.serve_forever, daemon=True
+        )
+        self._thread.start()
+
+    def tearDown(self) -> None:
+        self._httpd.shutdown()
+        self._httpd.server_close()
+        self._thread.join(timeout=2)
+        if server.DB is not None:
+            server.DB.close()
+        server.DB = self._prev_db
+        server.ALLOW_REGISTRATION = self._prev_allow_reg
+        server.EMAIL_SENDER = self._prev_email_sender
+        server.SMTP_HOST = self._prev_smtp_host
+        self._tmp.cleanup()
+
+    def _req(
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        token: str | None = None,
+    ) -> tuple[int, dict]:
+        conn = http.client.HTTPConnection("127.0.0.1", self._port, timeout=5)
+        try:
+            headers = {"Content-Type": "application/json"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            raw = json.dumps(body).encode("utf-8") if body is not None else None
+            conn.request(method, path, body=raw, headers=headers)
+            resp = conn.getresponse()
+            text = resp.read().decode("utf-8")
+            return resp.status, (json.loads(text) if text else {})
+        finally:
+            conn.close()
+
+    def _extract_code(self, body_text: str) -> str:
+        import re
+
+        m = re.search(r"\b(\d{6})\b", body_text)
+        self.assertIsNotNone(m, f"Expected 6-digit code in: {body_text}")
+        return m.group(1)
+
+    def test_smtp_not_configured_returns_503(self) -> None:
+        st_reg, reg = self._req(
+            "POST",
+            "/auth/register",
+            {"username": "nosmtp", "password": "Password123!"},
+        )
+        self.assertEqual(st_reg, 201)
+        st_req, req_body = self._req(
+            "POST",
+            "/auth/email/request-verification",
+            {"email": "user@example.com"},
+            token=reg["token"],
+        )
+        self.assertEqual(st_req, 503)
+        self.assertIn("SMTP", req_body["error"])
+
+        st_forgot, forgot_body = self._req(
+            "POST",
+            "/auth/password/forgot",
+            {"identifier": "nosmtp"},
+        )
+        self.assertEqual(st_forgot, 503)
+        self.assertIn("SMTP", forgot_body["error"])
+
+    def test_email_verification_and_login_refresh_fields(self) -> None:
+        sent_emails: list[tuple[str, str, str]] = []
+        server.EMAIL_SENDER = lambda to, subj, body: sent_emails.append((to, subj, body))
+
+        st_reg, reg = self._req(
+            "POST",
+            "/auth/register",
+            {"username": "alice", "password": "Password123!"},
+        )
+        self.assertEqual(st_reg, 201)
+        self.assertFalse(reg["email_verified"])
+        self.assertIsNone(reg["email"])
+
+        st_login, login_body = self._req(
+            "POST",
+            "/auth/login",
+            {"username": "alice", "password": "Password123!"},
+        )
+        self.assertEqual(st_login, 200)
+        self.assertFalse(login_body["email_verified"])
+        self.assertIsNone(login_body["email"])
+
+        # Invalid email rejected
+        st_bad_email, _ = self._req(
+            "POST",
+            "/auth/email/request-verification",
+            {"email": "not-an-email"},
+            token=login_body["token"],
+        )
+        self.assertEqual(st_bad_email, 400)
+
+        # Request verification code
+        st_req, req_body = self._req(
+            "POST",
+            "/auth/email/request-verification",
+            {"email": "Alice@Example.com"},
+            token=login_body["token"],
+        )
+        self.assertEqual(st_req, 200)
+        self.assertTrue(req_body["ok"])
+        self.assertEqual(req_body["email"], "alice@example.com")
+        self.assertEqual(len(sent_emails), 1)
+        code = self._extract_code(sent_emails[0][2])
+
+        # Wrong code fails
+        st_wrong, _ = self._req(
+            "POST",
+            "/auth/email/confirm",
+            {"email": "alice@example.com", "code": "000000"},
+            token=login_body["token"],
+        )
+        if code != "000000":
+            self.assertEqual(st_wrong, 400)
+
+        # Confirm with valid code
+        st_ok, ok_body = self._req(
+            "POST",
+            "/auth/email/confirm",
+            {"email": "alice@example.com", "code": code},
+            token=login_body["token"],
+        )
+        self.assertEqual(st_ok, 200)
+        self.assertTrue(ok_body["email_verified"])
+        self.assertEqual(ok_body["email"], "alice@example.com")
+
+        # Re-using same code fails
+        st_reuse, _ = self._req(
+            "POST",
+            "/auth/email/confirm",
+            {"email": "alice@example.com", "code": code},
+            token=login_body["token"],
+        )
+        self.assertEqual(st_reuse, 400)
+
+        # Login & refresh now reflect verified email
+        st_login2, login2 = self._req(
+            "POST",
+            "/auth/login",
+            {"username": "alice", "password": "Password123!"},
+        )
+        self.assertEqual(st_login2, 200)
+        self.assertTrue(login2["email_verified"])
+        self.assertEqual(login2["email"], "alice@example.com")
+
+        st_ref, ref_body = self._req(
+            "POST",
+            "/auth/refresh",
+            {"refresh_token": login2["refresh_token"]},
+        )
+        self.assertEqual(st_ref, 200)
+        self.assertTrue(ref_body["email_verified"])
+        self.assertEqual(ref_body["email"], "alice@example.com")
+
+        # Another user cannot claim the same verified email
+        _, bob_reg = self._req(
+            "POST",
+            "/auth/register",
+            {"username": "bob", "password": "Password123!"},
+        )
+        st_dup, _ = self._req(
+            "POST",
+            "/auth/email/request-verification",
+            {"email": "alice@example.com"},
+            token=bob_reg["token"],
+        )
+        self.assertEqual(st_dup, 409)
+
+    def test_expired_email_code_rejected(self) -> None:
+        sent_emails: list[tuple[str, str, str]] = []
+        server.EMAIL_SENDER = lambda to, subj, body: sent_emails.append((to, subj, body))
+
+        _, reg = self._req(
+            "POST",
+            "/auth/register",
+            {"username": "expuser", "password": "Password123!"},
+        )
+        st_req, _ = self._req(
+            "POST",
+            "/auth/email/request-verification",
+            {"email": "exp@example.com"},
+            token=reg["token"],
+        )
+        self.assertEqual(st_req, 200)
+        code = self._extract_code(sent_emails[0][2])
+
+        with server.DB_LOCK:
+            server.DB.execute(
+                "UPDATE email_codes SET expires_at = ? WHERE target_email = ?",
+                (int(time.time()) - 10, "exp@example.com"),
+            )
+            server.DB.commit()
+
+        st_conf, _ = self._req(
+            "POST",
+            "/auth/email/confirm",
+            {"email": "exp@example.com", "code": code},
+            token=reg["token"],
+        )
+        self.assertEqual(st_conf, 400)
+
+    def test_password_forgot_and_reset_flow(self) -> None:
+        sent_emails: list[tuple[str, str, str]] = []
+        server.EMAIL_SENDER = lambda to, subj, body: sent_emails.append((to, subj, body))
+
+        # Create user with must_change_password=1 and verify email
+        uid = server.create_user(
+            server.DB, "carol", "TempPass123!", must_change_password=True
+        )
+
+        _, login1 = self._req(
+            "POST",
+            "/auth/login",
+            {"username": "carol", "password": "TempPass123!"},
+        )
+        self.assertTrue(login1["must_change_password"])
+
+        # Unknown user still returns generic 200 without sending email
+        st_unk, _ = self._req(
+            "POST",
+            "/auth/password/forgot",
+            {"identifier": "nonexistent_user"},
+        )
+        self.assertEqual(st_unk, 200)
+        self.assertEqual(len(sent_emails), 0)
+
+        # Unverified user returns generic 200 without sending email
+        st_unver, _ = self._req(
+            "POST",
+            "/auth/password/forgot",
+            {"identifier": "carol"},
+        )
+        self.assertEqual(st_unver, 200)
+        self.assertEqual(len(sent_emails), 0)
+
+        # Verify carol's email
+        self._req(
+            "POST",
+            "/auth/email/request-verification",
+            {"email": "carol@example.com"},
+            token=login1["token"],
+        )
+        vcode = self._extract_code(sent_emails[-1][2])
+        self._req(
+            "POST",
+            "/auth/email/confirm",
+            {"email": "carol@example.com", "code": vcode},
+            token=login1["token"],
+        )
+
+        # Forgot password by email
+        st_forgot, _ = self._req(
+            "POST",
+            "/auth/password/forgot",
+            {"identifier": "Carol@Example.com"},
+        )
+        self.assertEqual(st_forgot, 200)
+        self.assertEqual(len(sent_emails), 2)
+        rcod = self._extract_code(sent_emails[-1][2])
+
+        # Weak password rejected
+        st_weak, _ = self._req(
+            "POST",
+            "/auth/password/reset",
+            {"identifier": "carol", "code": rcod, "new_password": "123"},
+        )
+        self.assertEqual(st_weak, 400)
+
+        # Wrong code rejected
+        if rcod != "999999":
+            st_bad_code, _ = self._req(
+                "POST",
+                "/auth/password/reset",
+                {
+                    "identifier": "carol",
+                    "code": "999999",
+                    "new_password": "NewStrongPassword1!",
+                },
+            )
+            self.assertEqual(st_bad_code, 400)
+
+        # Valid reset succeeds, clears must_change_password, revokes tokens
+        st_reset, reset_body = self._req(
+            "POST",
+            "/auth/password/reset",
+            {
+                "identifier": "carol@example.com",
+                "code": rcod,
+                "new_password": "NewStrongPassword1!",
+            },
+        )
+        self.assertEqual(st_reset, 200)
+        self.assertTrue(reset_body["ok"])
+
+        # Old access token & refresh token are invalidated
+        st_decks, _ = self._req("GET", "/sync/decks", token=login1["token"])
+        self.assertEqual(st_decks, 401)
+        st_ref, _ = self._req(
+            "POST",
+            "/auth/refresh",
+            {"refresh_token": login1["refresh_token"]},
+        )
+        self.assertEqual(st_ref, 401)
+
+        # Old password fails, new password succeeds and must_change_password is False
+        st_old_pw, _ = self._req(
+            "POST",
+            "/auth/login",
+            {"username": "carol", "password": "TempPass123!"},
+        )
+        self.assertEqual(st_old_pw, 401)
+
+        st_new_pw, login2 = self._req(
+            "POST",
+            "/auth/login",
+            {"username": "carol", "password": "NewStrongPassword1!"},
+        )
+        self.assertEqual(st_new_pw, 200)
+        self.assertFalse(login2["must_change_password"])
+        self.assertTrue(login2["email_verified"])
+        self.assertGreater(uid, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -170,26 +170,19 @@ class _SyncScreenState extends State<SyncScreen> {
       );
       if (!mounted) return;
       _password.clear();
-      if (session.mustChangePassword) {
+      var activeSession = session;
+      if (activeSession.mustChangePassword) {
         setState(() => _busy = false);
         final updated = await showDialog<SyncSession>(
           context: context,
           barrierDismissible: false,
           builder: (_) => _FirstPasswordChangeDialog(
             client: _client,
-            session: session,
+            session: activeSession,
             currentPassword: currentPassword,
           ),
         );
-        if (updated != null) {
-          if (!mounted) return;
-          setState(() => _session = updated);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Senha definida com sucesso!')),
-          );
-          unawaited(_triggerAutoSync());
-          unawaited(_refreshArchidektStatus(updated));
-        } else {
+        if (updated == null) {
           await _client.logout();
           if (!mounted) return;
           setState(() {
@@ -197,18 +190,76 @@ class _SyncScreenState extends State<SyncScreen> {
             _archidektStatus = null;
             _archidektError = null;
           });
+          return;
         }
-        return;
+        activeSession = updated;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Senha definida com sucesso!')),
+          );
+        }
       }
-      setState(() => _session = session);
+      if (!activeSession.emailVerified) {
+        if (!mounted) return;
+        setState(() => _busy = false);
+        final verified = await showDialog<SyncSession>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => _EmailVerificationDialog(
+            client: _client,
+            session: activeSession,
+          ),
+        );
+        if (verified == null) {
+          await _client.logout();
+          if (!mounted) return;
+          setState(() {
+            _session = null;
+            _archidektStatus = null;
+            _archidektError = null;
+          });
+          return;
+        }
+        activeSession = verified;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('E-mail verificado com sucesso!')),
+          );
+        }
+      }
+      if (!mounted) return;
+      setState(() => _session = activeSession);
       unawaited(_triggerAutoSync());
-      unawaited(_refreshArchidektStatus(session));
+      unawaited(_refreshArchidektStatus(activeSession));
     } catch (error) {
       if (mounted) {
         setState(() => _authError = _friendlyAuthError(error));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openForgotPasswordDialog() async {
+    if (_busy) return;
+    final serverUrl = _server.text.trim().isEmpty
+        ? SyncClient.defaultServerUrl
+        : _server.text.trim();
+    final resetOk = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ForgotPasswordDialog(
+        client: _client,
+        serverUrl: serverUrl,
+        initialIdentifier: _username.text.trim(),
+      ),
+    );
+    if (resetOk == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Senha redefinida com sucesso! Faça login com a nova senha.'),
+        ),
+      );
     }
   }
 
@@ -644,7 +695,15 @@ class _SyncScreenState extends State<SyncScreen> {
                                 )
                               : const Text('Entrar'),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.center,
+                          child: TextButton(
+                            onPressed: _busy ? null : _openForgotPasswordDialog,
+                            child: const Text('Esqueci minha senha'),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
                         ExpansionTile(
                           tilePadding: EdgeInsets.zero,
                           childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -1016,6 +1075,385 @@ class _FirstPasswordChangeDialogState
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EmailVerificationDialog extends StatefulWidget {
+  const _EmailVerificationDialog({
+    required this.client,
+    required this.session,
+  });
+
+  final SyncClient client;
+  final SyncSession session;
+
+  @override
+  State<_EmailVerificationDialog> createState() =>
+      _EmailVerificationDialogState();
+}
+
+class _EmailVerificationDialogState extends State<_EmailVerificationDialog> {
+  late final TextEditingController _email = TextEditingController(
+    text: widget.session.email ?? '',
+  );
+  final _code = TextEditingController();
+  bool _submitting = false;
+  bool _codeSent = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendCode() async {
+    if (_submitting) return;
+    final email = _email.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'Informe um e-mail válido.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await widget.client.requestEmailVerification(widget.session, email);
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _codeSent = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = error.toString();
+      });
+    }
+  }
+
+  Future<void> _confirmCode() async {
+    if (_submitting) return;
+    final email = _email.text.trim();
+    final code = _code.text.trim();
+    if (code.isEmpty) {
+      setState(() => _error = 'Informe o código recebido por e-mail.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final updated = await widget.client.confirmEmailVerification(
+        widget.session,
+        email: email,
+        code: code,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(updated);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = error.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        title: const Text('Verificar e-mail'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _codeSent
+                    ? 'Digite o código de 6 dígitos enviado para ${_email.text.trim()}.'
+                    : 'Cadastre e verifique um e-mail para proteger sua conta e permitir recuperação de senha.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppTheme.muted,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _email,
+                enabled: !_submitting && !_codeSent,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: _codeSent
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onSubmitted: _codeSent ? null : (_) => _sendCode(),
+                decoration: const InputDecoration(labelText: 'E-mail'),
+              ),
+              if (_codeSent) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _code,
+                  enabled: !_submitting,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  maxLength: 6,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _confirmCode(),
+                  decoration: const InputDecoration(
+                    labelText: 'Código de verificação',
+                    counterText: '',
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _submitting ? null : _sendCode,
+                    child: const Text('Reenviar código'),
+                  ),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: _submitting
+                ? null
+                : (_codeSent ? _confirmCode : _sendCode),
+            child: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(_codeSent ? 'Confirmar' : 'Enviar código'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ForgotPasswordDialog extends StatefulWidget {
+  const _ForgotPasswordDialog({
+    required this.client,
+    required this.serverUrl,
+    this.initialIdentifier = '',
+  });
+
+  final SyncClient client;
+  final String serverUrl;
+  final String initialIdentifier;
+
+  @override
+  State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
+  late final TextEditingController _identifier = TextEditingController(
+    text: widget.initialIdentifier,
+  );
+  final _code = TextEditingController();
+  final _newPassword = TextEditingController();
+  final _confirmPassword = TextEditingController();
+  bool _submitting = false;
+  bool _codeSent = false;
+  String? _infoMessage;
+  String? _error;
+
+  @override
+  void dispose() {
+    _identifier.dispose();
+    _code.dispose();
+    _newPassword.dispose();
+    _confirmPassword.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendCode() async {
+    if (_submitting) return;
+    final identifier = _identifier.text.trim();
+    if (identifier.isEmpty) {
+      setState(() => _error = 'Informe seu usuário ou e-mail.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final msg = await widget.client.forgotPassword(
+        serverUrl: widget.serverUrl,
+        identifier: identifier,
+      );
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _codeSent = true;
+        _infoMessage = msg;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = error.toString();
+      });
+    }
+  }
+
+  Future<void> _resetPassword() async {
+    if (_submitting) return;
+    final identifier = _identifier.text.trim();
+    final code = _code.text.trim();
+    final newPw = _newPassword.text;
+    final confirmPw = _confirmPassword.text;
+    if (code.isEmpty) {
+      setState(() => _error = 'Informe o código recebido por e-mail.');
+      return;
+    }
+    if (newPw.isEmpty) {
+      setState(() => _error = 'Informe a nova senha.');
+      return;
+    }
+    if (newPw != confirmPw) {
+      setState(() => _error = 'As senhas não coincidem.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await widget.client.resetPassword(
+        serverUrl: widget.serverUrl,
+        identifier: identifier,
+        code: code,
+        newPassword: newPw,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = error.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Recuperar senha'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              _codeSent
+                  ? (_infoMessage ??
+                        'Informe o código de 6 dígitos enviado para seu e-mail e defina a nova senha.')
+                  : 'Informe seu nome de usuário ou e-mail verificado para receber um código de recuperação.',
+              style: theme.textTheme.bodySmall?.copyWith(color: AppTheme.muted),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _identifier,
+              enabled: !_submitting && !_codeSent,
+              textInputAction: _codeSent
+                  ? TextInputAction.next
+                  : TextInputAction.done,
+              onSubmitted: _codeSent ? null : (_) => _sendCode(),
+              decoration: const InputDecoration(
+                labelText: 'Usuário ou e-mail',
+              ),
+            ),
+            if (_codeSent) ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: _code,
+                enabled: !_submitting,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                maxLength: 6,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Código de 6 dígitos',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _newPassword,
+                enabled: !_submitting,
+                obscureText: true,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Nova senha'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _confirmPassword,
+                enabled: !_submitting,
+                obscureText: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _resetPassword(),
+                decoration: const InputDecoration(
+                  labelText: 'Confirmar nova senha',
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _submitting
+              ? null
+              : (_codeSent ? _resetPassword : _sendCode),
+          child: _submitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(_codeSent ? 'Redefinir senha' : 'Enviar código'),
+        ),
+      ],
     );
   }
 }
