@@ -1691,6 +1691,40 @@ def create_user(
         return int(cur.lastrowid)
 
 
+def set_user_email(
+    db: sqlite3.Connection,
+    username: str,
+    email: str,
+    *,
+    verified: bool = True,
+) -> tuple[str, str]:
+    clean_user = username.strip()
+    clean_email = email.strip().lower()
+    if not clean_user or not clean_email:
+        raise ValueError("Usuário e e-mail obrigatórios.")
+    if "@" not in clean_email or "." not in clean_email.split("@", 1)[-1]:
+        raise ValueError("E-mail inválido.")
+    with DB_LOCK:
+        row = db.execute(
+            "SELECT id, username FROM users WHERE username = ?",
+            (clean_user,),
+        ).fetchone()
+        if not row:
+            raise LookupError(f"Usuário '{clean_user}' não encontrado.")
+        conflict = db.execute(
+            "SELECT id FROM users WHERE LOWER(email) = ? AND COALESCE(email_verified, 0) = 1 AND id != ?",
+            (clean_email, row[0]),
+        ).fetchone()
+        if conflict:
+            raise ValueError("E-mail já está em uso por outra conta.")
+        db.execute(
+            "UPDATE users SET email = ?, email_verified = ? WHERE id = ?",
+            (clean_email, 1 if verified else 0, row[0]),
+        )
+        db.commit()
+    return str(row[1]), clean_email
+
+
 def reset_password(
     db: sqlite3.Connection,
     username: str,
@@ -4980,6 +5014,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Exige que o usuário defina uma nova senha no próximo login (com --create-user ou --reset-password).",
     )
+    parser.add_argument(
+        "--verified",
+        action="store_true",
+        help="Marca o e-mail como verificado (com --set-email).",
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
         "--create-user",
@@ -4992,6 +5031,12 @@ def main(argv: list[str] | None = None) -> int:
         nargs=2,
         metavar=("USERNAME", "PASSWORD"),
         help="Redefine a senha de um usuário existente e encerra.",
+    )
+    group.add_argument(
+        "--set-email",
+        nargs=2,
+        metavar=("USERNAME", "EMAIL"),
+        help="Define o e-mail de um usuário existente e encerra.",
     )
     group.add_argument(
         "--list-users",
@@ -5064,6 +5109,24 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Senha do usuário '{updated_user}' redefinida com sucesso{suffix}.")
             return 0
 
+        if args.set_email:
+            username, email = args.set_email
+            try:
+                updated_user, updated_email = set_user_email(
+                    DB,
+                    username,
+                    email,
+                    verified=bool(args.verified),
+                )
+            except (ValueError, LookupError) as err:
+                print(f"Erro: {err}", file=sys.stderr)
+                return 1
+            status_label = "verificado" if args.verified else "pendente de verificação"
+            print(
+                f"E-mail do usuário '{updated_user}' definido para {updated_email} ({status_label})."
+            )
+            return 0
+
         if args.list_users:
             users = list_users(DB)
             if not users:
@@ -5083,7 +5146,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     finally:
         _BACKUP_STOP_EVENT.set()
-        if DB is not None and (args.create_user or args.reset_password or args.list_users):
+        if DB is not None and (
+            args.create_user
+            or args.reset_password
+            or args.set_email
+            or args.list_users
+        ):
             DB.close()
 
 
