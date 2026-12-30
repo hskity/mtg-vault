@@ -240,11 +240,19 @@ class SyncClient {
   }) async {
     final primary = _normalizeBase(serverUrl);
     final rawFallback = alternateOfficialServerUrl(primary);
-    // Never downgrade an HTTPS connection to a non-LAN HTTP host.
+    // Never downgrade an HTTPS connection to a non-LAN HTTP host,
+    // and on HTTPS Web pages (e.g. GitHub Pages), never fall back to any HTTP URL
+    // because browsers block it as Mixed Content.
+    final blockWebMixedFallback =
+        kIsWeb &&
+        Uri.base.scheme == 'https' &&
+        rawFallback != null &&
+        rawFallback.startsWith('http://');
     final fallback = (rawFallback != null &&
-            primary.startsWith('https://') &&
-            rawFallback.startsWith('http://') &&
-            !isPrivateLanUrl(rawFallback))
+            (blockWebMixedFallback ||
+                (primary.startsWith('https://') &&
+                    rawFallback.startsWith('http://') &&
+                    !isPrivateLanUrl(rawFallback))))
         ? null
         : rawFallback;
     // On HTTPS Web pages (e.g. GitHub Pages), browsers block plain HTTP LAN requests
