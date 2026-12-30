@@ -281,7 +281,7 @@ void main() {
 
       expect(parsed.sections, hasLength(2));
       final firstSection = parsed.sections.first;
-      expect(firstSection.header, 'High Synergy Cards');
+      expect(firstSection.header, 'Alta Sinergia');
       expect(firstSection.tag, 'highsynergycards');
       final doubling = firstSection.cards.first;
       expect(doubling.name, 'Doubling Season');

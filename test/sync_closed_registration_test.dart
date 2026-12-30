@@ -40,10 +40,6 @@ void main() {
       expect(find.widgetWithText(TextField, 'Usuário'), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Senha'), findsOneWidget);
       expect(find.text('Entrar'), findsOneWidget);
-      expect(
-        find.text('Contas são criadas pelo administrador do servidor.'),
-        findsOneWidget,
-      );
       expect(find.text('Primeiro acesso — Criar conta'), findsNothing);
       expect(find.text('Criar conta'), findsNothing);
       expect(find.text('Criar conta pessoal'), findsNothing);

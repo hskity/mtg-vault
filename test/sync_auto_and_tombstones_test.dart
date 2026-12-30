@@ -941,7 +941,7 @@ void main() {
         expect(find.byTooltip('Sincronizado'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('PAKAL!!!'), 200);
         expect(find.text('PAKAL!!!'), findsOneWidget);
-        expect(find.text('1/1'), findsOneWidget);
+        expect(find.text('1/${AchievementCatalog.all.length}'), findsOneWidget);
       },
     );
   });
