@@ -331,19 +331,21 @@ class _SyncScreenState extends State<SyncScreen> {
   Future<void> _connectArchidektFlow() async {
     final session = _session;
     if (session == null || _busy) return;
-    final credentials = await showDialog<({String username, String accessKey})>(
-      context: context,
-      builder: (_) => _ArchidektConnectDialog(
-        initialUsername: _archidektStatus?.archidektUsername ?? '',
-      ),
-    );
+    final credentials =
+        await showDialog<({String username, String accessKey, String password})>(
+          context: context,
+          builder: (_) => _ArchidektConnectDialog(
+            initialUsername: _archidektStatus?.archidektUsername ?? '',
+          ),
+        );
 
     if (credentials == null) return;
     setState(() => _busy = true);
     try {
       final status = await _client.connectArchidekt(
         session,
-        token: credentials.accessKey,
+        token: credentials.accessKey.isEmpty ? null : credentials.accessKey,
+        password: credentials.password.isEmpty ? null : credentials.password,
         archidektUsername: credentials.username,
       );
       if (!mounted) return;
@@ -1411,13 +1413,16 @@ class _ArchidektConnectDialogState extends State<_ArchidektConnectDialog> {
   late final TextEditingController _userCtrl = TextEditingController(
     text: widget.initialUsername,
   );
+  final TextEditingController _passwordCtrl = TextEditingController();
   final TextEditingController _keyCtrl = TextEditingController();
+  bool _useLogin = true;
   String? _notice;
   bool _isWarning = false;
 
   @override
   void dispose() {
     _userCtrl.dispose();
+    _passwordCtrl.dispose();
     _keyCtrl.dispose();
     super.dispose();
   }
@@ -1459,10 +1464,28 @@ class _ArchidektConnectDialogState extends State<_ArchidektConnectDialog> {
     Navigator.of(context).pop((
       username: _userCtrl.text.trim(),
       accessKey: clean,
+      password: '',
     ));
   }
 
   void _submitManual() {
+    if (_useLogin) {
+      final username = _userCtrl.text.trim();
+      final password = _passwordCtrl.text;
+      if (username.isEmpty || password.isEmpty) {
+        setState(() {
+          _isWarning = true;
+          _notice = 'Informe seu e-mail ou usuário e senha do Archidekt.';
+        });
+        return;
+      }
+      Navigator.of(context).pop((
+        username: username,
+        accessKey: '',
+        password: password,
+      ));
+      return;
+    }
     final clean = _sanitizeKey(_keyCtrl.text);
     if (clean.isEmpty) {
       setState(() {
@@ -1474,6 +1497,7 @@ class _ArchidektConnectDialogState extends State<_ArchidektConnectDialog> {
     Navigator.of(context).pop((
       username: _userCtrl.text.trim(),
       accessKey: clean,
+      password: '',
     ));
   }
 
@@ -1488,27 +1512,93 @@ class _ArchidektConnectDialogState extends State<_ArchidektConnectDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'O navegador bloqueia leitura direta de outras abas por segurança. Use o assistente abaixo para copiar a chave da sua sessão do Archidekt sem digitar sua senha aqui:',
-              style: text.bodySmall?.copyWith(color: AppTheme.muted),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _copyScript,
-                  icon: const Icon(Icons.code, size: 18),
-                  label: const Text('1. Copiar script rápido'),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text('Login'),
+                  icon: Icon(Icons.login, size: 16),
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: _pasteAndConnect,
-                  icon: const Icon(Icons.content_paste_go, size: 18),
-                  label: const Text('2. Colar e Conectar'),
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text('Chave de sessão'),
+                  icon: Icon(Icons.key, size: 16),
                 ),
               ],
+              selected: {_useLogin},
+              onSelectionChanged: (sel) {
+                if (sel.isEmpty) return;
+                setState(() {
+                  _useLogin = sel.first;
+                  _notice = null;
+                });
+              },
             ),
+            const SizedBox(height: 12),
+            if (_useLogin) ...[
+              Text(
+                'Entre com seu e-mail ou usuário e senha do Archidekt. A senha é usada apenas uma vez para autenticar e não fica salva no servidor.',
+                style: text.bodySmall?.copyWith(color: AppTheme.muted),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _userCtrl,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'E-mail ou usuário do Archidekt',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _passwordCtrl,
+                obscureText: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submitManual(),
+                decoration: const InputDecoration(
+                  labelText: 'Senha do Archidekt',
+                ),
+              ),
+            ] else ...[
+              Text(
+                'Use o assistente abaixo para copiar a chave da sua sessão no Archidekt sem digitar sua senha aqui:',
+                style: text.bodySmall?.copyWith(color: AppTheme.muted),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _copyScript,
+                    icon: const Icon(Icons.code, size: 18),
+                    label: const Text('1. Copiar script rápido'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: _pasteAndConnect,
+                    icon: const Icon(Icons.content_paste_go, size: 18),
+                    label: const Text('2. Colar e Conectar'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _userCtrl,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Usuário do Archidekt (opcional)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _keyCtrl,
+                obscureText: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submitManual(),
+                decoration: const InputDecoration(
+                  labelText: 'Chave de sessão do Archidekt',
+                ),
+              ),
+            ],
             if (_notice != null) ...[
               const SizedBox(height: 10),
               Container(
@@ -1528,24 +1618,6 @@ class _ArchidektConnectDialogState extends State<_ArchidektConnectDialog> {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _userCtrl,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Usuário do Archidekt (opcional)',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _keyCtrl,
-              obscureText: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submitManual(),
-              decoration: const InputDecoration(
-                labelText: 'Chave de sessão do Archidekt',
-              ),
-            ),
           ],
         ),
       ),

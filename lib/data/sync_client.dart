@@ -1433,12 +1433,13 @@ class SyncClient {
 
   Future<ArchidektIntegrationStatus> connectArchidekt(
     SyncSession session, {
-    required String token,
+    String? token,
+    String? password,
     String? archidektUsername,
   }) async {
     final base = _normalizeBase(session.serverUrl);
     final cleanUser = archidektUsername?.trim();
-    final cleanKey = token.trim();
+    final cleanKey = token?.trim();
     final response = await _client
         .post(
           Uri.parse('$base/integrations/archidekt/connect'),
@@ -1447,13 +1448,16 @@ class SyncClient {
             'Authorization': 'Bearer ${session.token}',
           },
           body: jsonEncode({
-            'access_key': cleanKey,
-            'token': cleanKey,
+            if (cleanKey != null && cleanKey.isNotEmpty) ...{
+              'access_key': cleanKey,
+              'token': cleanKey,
+            },
+            if (password != null && password.isNotEmpty) 'password': password,
             if (cleanUser != null && cleanUser.isNotEmpty)
               'archidekt_username': cleanUser,
           }),
         )
-        .timeout(const Duration(seconds: 12));
+        .timeout(const Duration(seconds: 15));
     final body = _decodeMap(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SyncException(
