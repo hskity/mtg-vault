@@ -462,6 +462,14 @@ class _DecksScreenState extends State<DecksScreen> {
                           context,
                         ).textTheme.bodyMedium?.copyWith(color: AppTheme.muted),
                       ),
+                      if (_decks.isEmpty) ...[
+                        const SizedBox(height: 16),
+                        FilledButton.tonalIcon(
+                          onPressed: _openArchidektProfileDialog,
+                          icon: const Icon(Icons.cloud_download_outlined),
+                          label: const Text('Importar do Archidekt'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -804,6 +812,34 @@ class _ArchidektProfileImportDialogState
   String _importStatusText = '';
   String? _usernameError;
   String? _generalError;
+  String? _authToken;
+  bool _archidektConnected = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_prefillFromConnectedArchidekt());
+  }
+
+  Future<void> _prefillFromConnectedArchidekt() async {
+    try {
+      final client = SyncClient(
+        store: widget.store,
+        client: widget.httpClient,
+      );
+      final session = await client.loadSession();
+      if (!mounted || session == null) return;
+      _authToken = session.token;
+      final status = await client.getArchidektStatus(session);
+      if (!mounted) return;
+      _archidektConnected = status.connected;
+      final connectedUser = status.archidektUsername?.trim() ?? '';
+      if (connectedUser.isNotEmpty && _usernameCtrl.text.trim().isEmpty) {
+        _usernameCtrl.text = connectedUser;
+        await _search();
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -833,10 +869,18 @@ class _ArchidektProfileImportDialogState
       final proxyBaseUrl = kIsWeb
           ? await DeckImportService.resolveProxyBaseUrl(widget.store)
           : null;
+      final authToken =
+          _authToken ??
+          (await SyncClient(
+            store: widget.store,
+            client: widget.httpClient,
+          ).loadSession())?.token;
+      _authToken = authToken;
       final decks = await DeckExternalSync.fetchArchidektUserDecks(
         username,
         client: widget.httpClient,
         proxyBaseUrl: proxyBaseUrl,
+        authToken: authToken,
       );
       if (!mounted) return;
       setState(() {
@@ -888,6 +932,12 @@ class _ArchidektProfileImportDialogState
       final proxyBaseUrl = kIsWeb
           ? await DeckImportService.resolveProxyBaseUrl(widget.store)
           : null;
+      final authToken =
+          _authToken ??
+          (await SyncClient(
+            store: widget.store,
+            client: widget.httpClient,
+          ).loadSession())?.token;
 
       for (var i = 0; i < selected.length; i++) {
         final summary = selected[i];
@@ -902,6 +952,7 @@ class _ArchidektProfileImportDialogState
             summary.url,
             client: widget.httpClient,
             proxyBaseUrl: proxyBaseUrl,
+            authToken: authToken,
           );
           if (payload.entries.isEmpty) {
             failedNames.add(summary.name);
@@ -938,6 +989,9 @@ class _ArchidektProfileImportDialogState
                   url: summary.url,
                   source: effectivePayload.source ?? 'Archidekt',
                   lastSyncedAt: DateTime.now().toUtc(),
+                  syncMode: _archidektConnected
+                      ? DeckSyncMode.twoWay
+                      : DeckSyncMode.pull,
                 ),
               );
             }

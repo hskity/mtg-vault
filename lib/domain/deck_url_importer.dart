@@ -127,6 +127,7 @@ abstract final class DeckUrlImporter {
     String rawInput, {
     http.Client? client,
     String? proxyBaseUrl,
+    String? authToken,
     @visibleForTesting bool? useWebProxy,
   }) async {
     final trimmed = rawInput.trim();
@@ -138,6 +139,7 @@ abstract final class DeckUrlImporter {
         trimmed,
         client: client,
         proxyBaseUrl: proxyBaseUrl,
+        authToken: authToken,
         useWebProxy: useWebProxy,
       );
     }
@@ -154,11 +156,13 @@ abstract final class DeckUrlImporter {
     String rawUrl, {
     http.Client? client,
     String? proxyBaseUrl,
+    String? authToken,
     @visibleForTesting bool? useWebProxy,
   }) async => (await fetchDeckFromUrl(
     rawUrl,
     client: client,
     proxyBaseUrl: proxyBaseUrl,
+    authToken: authToken,
     useWebProxy: useWebProxy,
   )).entries;
 
@@ -167,6 +171,7 @@ abstract final class DeckUrlImporter {
     String rawUrl, {
     http.Client? client,
     String? proxyBaseUrl,
+    String? authToken,
     @visibleForTesting bool? useWebProxy,
   }) async {
     final trimmed = rawUrl.trim();
@@ -181,6 +186,7 @@ abstract final class DeckUrlImporter {
           httpClient,
           Uri.parse('https://archidekt.com/api/decks/$deckId/'),
           proxyBaseUrl: proxyBaseUrl,
+          authToken: authToken,
           useWebProxy: useWebProxy,
         );
         if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -385,6 +391,7 @@ abstract final class DeckUrlImporter {
     http.Client httpClient,
     Uri targetUri, {
     String? proxyBaseUrl,
+    String? authToken,
     bool? useWebProxy,
   }) async {
     final enableProxy = useWebProxy ?? kIsWeb;
@@ -395,6 +402,10 @@ abstract final class DeckUrlImporter {
     }
 
     final proxyUri = _buildProxyUri(targetUri, proxyBaseUrl: proxyBaseUrl);
+    final cleanToken = authToken?.trim() ?? '';
+    final proxyHeaders = cleanToken.isEmpty
+        ? null
+        : <String, String>{'Authorization': 'Bearer $cleanToken'};
     try {
       final response = await httpClient
           .get(targetUri, headers: _headers)
@@ -404,7 +415,7 @@ abstract final class DeckUrlImporter {
       }
       try {
         return await httpClient
-            .get(proxyUri)
+            .get(proxyUri, headers: proxyHeaders)
             .timeout(const Duration(seconds: 15));
       } catch (_) {
         return response;
@@ -412,7 +423,7 @@ abstract final class DeckUrlImporter {
     } on http.ClientException {
       try {
         return await httpClient
-            .get(proxyUri)
+            .get(proxyUri, headers: proxyHeaders)
             .timeout(const Duration(seconds: 15));
       } catch (proxyError) {
         throw DeckUrlImportException(

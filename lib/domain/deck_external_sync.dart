@@ -1023,8 +1023,9 @@ abstract final class DeckExternalSync {
     String username, {
     http.Client? client,
     String? proxyBaseUrl,
+    String? authToken,
     @visibleForTesting bool? useWebProxy,
-    int pageSize = 30,
+    int pageSize = 100,
   }) async {
     final cleanUser = username.trim();
     if (cleanUser.isEmpty) {
@@ -1041,7 +1042,13 @@ abstract final class DeckExternalSync {
     final requestUri = enableProxy
         ? buildProxyUri(targetUri, proxyBaseUrl: proxyBaseUrl)
         : targetUri;
-    final headers = enableProxy ? _webProxyHeaders : _directHeaders;
+    final cleanToken = authToken?.trim() ?? '';
+    final headers = enableProxy
+        ? <String, String>{
+            ..._webProxyHeaders,
+            if (cleanToken.isNotEmpty) 'Authorization': 'Bearer $cleanToken',
+          }
+        : _directHeaders;
 
     final httpClient = client ?? http.Client();
     try {

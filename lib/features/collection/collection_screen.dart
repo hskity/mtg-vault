@@ -57,7 +57,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   List<CollectionCard> _cards = [];
   List<NamedCollection> _collections = [];
-  int _collectionId = 1;
+  int _collectionId = 0;
   String _query = '', _sort = 'Nome';
   Map<String, String> _filters = const {};
   List<CollectionCard>? _cachedVisible;
