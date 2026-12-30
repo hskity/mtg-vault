@@ -30,6 +30,7 @@ class _SyncScreenState extends State<SyncScreen> {
   String? _archidektError;
   bool _loading = true;
   bool _busy = false;
+  String? _authError;
 
   @override
   void initState() {
@@ -133,13 +134,33 @@ class _SyncScreenState extends State<SyncScreen> {
     return '$day/$month/${dt.year} $hour:$minute';
   }
 
+  String _friendlyAuthError(Object error) {
+    if (error is SyncException) {
+      return error.message;
+    }
+    final text = error.toString();
+    if (error is TimeoutException || text.contains('TimeoutException')) {
+      return 'O servidor não respondeu a tempo. Verifique sua conexão ou se o servidor está ativo.';
+    }
+    if (text.contains('XMLHttpRequest') ||
+        text.contains('ClientException') ||
+        text.contains('SocketException') ||
+        text.contains('Failed host lookup')) {
+      return 'Não foi possível conectar ao servidor. Verifique sua internet ou tente novamente em instantes.';
+    }
+    return 'Não foi possível entrar agora. Tente novamente.';
+  }
+
   Future<void> _submitAuth() async {
     if (_busy) return;
     if (_username.text.trim().isEmpty || _password.text.isEmpty) {
-      showError(context, 'Informe usuário e senha.');
+      setState(() => _authError = 'Informe usuário e senha.');
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _authError = null;
+    });
     final currentPassword = _password.text;
     try {
       final session = await _client.login(
@@ -183,7 +204,9 @@ class _SyncScreenState extends State<SyncScreen> {
       unawaited(_triggerAutoSync());
       unawaited(_refreshArchidektStatus(session));
     } catch (error) {
-      if (mounted) showError(context, error);
+      if (mounted) {
+        setState(() => _authError = _friendlyAuthError(error));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -570,6 +593,44 @@ class _SyncScreenState extends State<SyncScreen> {
                           onSubmitted: (_) => _submitAuth(),
                           decoration: const InputDecoration(labelText: 'Senha'),
                         ),
+                        if (_authError != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            key: const ValueKey('sync-auth-error'),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.errorContainer.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.error.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.error_outline,
+                                  size: 18,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _authError!,
+                                    style: text.bodySmall?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 18),
                         FilledButton(
                           onPressed: _busy ? null : _submitAuth,
