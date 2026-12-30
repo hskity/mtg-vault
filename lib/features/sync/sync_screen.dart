@@ -331,84 +331,12 @@ class _SyncScreenState extends State<SyncScreen> {
   Future<void> _connectArchidektFlow() async {
     final session = _session;
     if (session == null || _busy) return;
-    final userCtrl = TextEditingController(
-      text: _archidektStatus?.archidektUsername ?? '',
-    );
-    final keyCtrl = TextEditingController();
     final credentials = await showDialog<({String username, String accessKey})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Conectar Archidekt'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Cole sua chave de sessão do Archidekt para habilitar o envio (Push) de decks. Nunca pedimos sua senha do Archidekt.',
-                style: Theme.of(
-                  ctx,
-                ).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'No Archidekt (logado): aperte F12 → Rede → clique em uma chamada /api/ e copie o valor após "Authorization: JWT ".',
-                style: Theme.of(
-                  ctx,
-                ).textTheme.bodySmall?.copyWith(color: AppTheme.muted),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: userCtrl,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Usuário do Archidekt (opcional)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: keyCtrl,
-                obscureText: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) {
-                  final accessKey = keyCtrl.text.trim();
-                  if (accessKey.isEmpty) return;
-                  Navigator.pop(ctx, (
-                    username: userCtrl.text.trim(),
-                    accessKey: accessKey,
-                  ));
-                },
-                decoration: const InputDecoration(
-                  labelText: 'Chave de sessão do Archidekt',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final accessKey = keyCtrl.text.trim();
-              if (accessKey.isEmpty) {
-                showError(ctx, 'Informe a chave de sessão do Archidekt.');
-                return;
-              }
-              Navigator.pop(ctx, (
-                username: userCtrl.text.trim(),
-                accessKey: accessKey,
-              ));
-            },
-            child: const Text('Conectar'),
-          ),
-        ],
+      builder: (_) => _ArchidektConnectDialog(
+        initialUsername: _archidektStatus?.archidektUsername ?? '',
       ),
     );
-    userCtrl.dispose();
-    keyCtrl.dispose();
 
     if (credentials == null) return;
     setState(() => _busy = true);
@@ -1459,6 +1387,176 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : Text(_codeSent ? 'Redefinir senha' : 'Enviar código'),
+        ),
+      ],
+    );
+  }
+}
+
+
+class _ArchidektConnectDialog extends StatefulWidget {
+  const _ArchidektConnectDialog({required this.initialUsername});
+
+  final String initialUsername;
+
+  @override
+  State<_ArchidektConnectDialog> createState() =>
+      _ArchidektConnectDialogState();
+}
+
+class _ArchidektConnectDialogState extends State<_ArchidektConnectDialog> {
+  static const _archidektExtractorScript =
+      "(()=>{const m=document.cookie.match(/(?:^|;\\s*)(?:jwt|token|auth_token)=([^;]+)/i);const t=m?.[1]||localStorage.getItem('token')||localStorage.getItem('jwt')||'';if(!t){alert('Faça login no Archidekt e abra um deck, ou copie Authorization: JWT na aba Rede (F12).');return;}navigator.clipboard.writeText(t).then(()=>alert('Chave copiada! Volte ao MTG Vault e clique em Colar e Conectar.'));})()";
+
+  late final TextEditingController _userCtrl = TextEditingController(
+    text: widget.initialUsername,
+  );
+  final TextEditingController _keyCtrl = TextEditingController();
+  String? _notice;
+  bool _isWarning = false;
+
+  @override
+  void dispose() {
+    _userCtrl.dispose();
+    _keyCtrl.dispose();
+    super.dispose();
+  }
+
+  String _sanitizeKey(String raw) {
+    var clean = raw.trim();
+    for (final prefix in const ['Authorization:', 'JWT ', 'Bearer ']) {
+      if (clean.toLowerCase().startsWith(prefix.toLowerCase())) {
+        clean = clean.substring(prefix.length).trim();
+      }
+    }
+    return clean;
+  }
+
+  Future<void> _copyScript() async {
+    await Clipboard.setData(const ClipboardData(text: _archidektExtractorScript));
+    if (!mounted) return;
+    setState(() {
+      _isWarning = false;
+      _notice =
+          'Ação necessária: abra o Archidekt logado, aperte F12 → Console, cole (Ctrl+V) e dê Enter. Depois volte aqui e clique em "Colar e Conectar".';
+    });
+  }
+
+  Future<void> _pasteAndConnect() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final raw = data?.text ?? '';
+    final clean = _sanitizeKey(raw);
+    if (clean.isEmpty || clean.contains('document.cookie')) {
+      setState(() {
+        _isWarning = true;
+        _notice =
+            'Nenhuma chave encontrada na área de transferência. Execute o script no Console do Archidekt (ou copie o valor após "Authorization: JWT " na aba Rede) e tente novamente.';
+      });
+      return;
+    }
+    _keyCtrl.text = clean;
+    Navigator.of(context).pop((
+      username: _userCtrl.text.trim(),
+      accessKey: clean,
+    ));
+  }
+
+  void _submitManual() {
+    final clean = _sanitizeKey(_keyCtrl.text);
+    if (clean.isEmpty) {
+      setState(() {
+        _isWarning = true;
+        _notice = 'Cole a chave de sessão do Archidekt para continuar.';
+      });
+      return;
+    }
+    Navigator.of(context).pop((
+      username: _userCtrl.text.trim(),
+      accessKey: clean,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final colors = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Conectar Archidekt'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'O navegador bloqueia leitura direta de outras abas por segurança. Use o assistente abaixo para copiar a chave da sua sessão do Archidekt sem digitar sua senha aqui:',
+              style: text.bodySmall?.copyWith(color: AppTheme.muted),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _copyScript,
+                  icon: const Icon(Icons.code, size: 18),
+                  label: const Text('1. Copiar script rápido'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _pasteAndConnect,
+                  icon: const Icon(Icons.content_paste_go, size: 18),
+                  label: const Text('2. Colar e Conectar'),
+                ),
+              ],
+            ),
+            if (_notice != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (_isWarning ? colors.errorContainer : colors.primaryContainer)
+                      .withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: (_isWarning ? colors.error : colors.primary)
+                        .withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Text(
+                  _notice!,
+                  style: text.bodySmall?.copyWith(color: colors.onSurface),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _userCtrl,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Usuário do Archidekt (opcional)',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _keyCtrl,
+              obscureText: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submitManual(),
+              decoration: const InputDecoration(
+                labelText: 'Chave de sessão do Archidekt',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _submitManual,
+          child: const Text('Conectar'),
         ),
       ],
     );
