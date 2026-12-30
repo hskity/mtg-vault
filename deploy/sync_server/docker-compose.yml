@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     command: ["python3", "/app/server.py"]
     ports:
-      - "192.168.15.4:8090:8090"
+      - "8090:8090"
     environment:
       # Deixe vazio para gerar e persistir automaticamente uma chave de 256 bits em /data/.sync_secret
       - SYNC_SECRET=${SYNC_SECRET:-}
