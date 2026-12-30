@@ -306,6 +306,7 @@ class ExternalProfileDeckSummary {
     required this.format,
     required this.cardCount,
     this.featuredImage,
+    this.updatedAt,
   });
 
   final String id;
@@ -314,6 +315,7 @@ class ExternalProfileDeckSummary {
   final DeckFormat format;
   final int cardCount;
   final String? featuredImage;
+  final DateTime? updatedAt;
 }
 
 typedef _NormalizedDeckKey = ({String name, DeckZone zone});
@@ -1124,6 +1126,10 @@ abstract final class DeckExternalSync {
           _parseArchidektFormat(rawItem['deckFormat'] ?? rawItem['format']) ??
           DeckFormat.casual;
       final rawFeatured = (rawItem['featured'] as String? ?? '').trim();
+      final rawUpdatedAt = (rawItem['updatedAt'] as String? ?? '').trim();
+      final updatedAt = rawUpdatedAt.isEmpty
+          ? null
+          : DateTime.tryParse(rawUpdatedAt)?.toUtc();
 
       summaries.add(
         ExternalProfileDeckSummary(
@@ -1133,6 +1139,7 @@ abstract final class DeckExternalSync {
           format: format,
           cardCount: cardCount,
           featuredImage: rawFeatured.isEmpty ? null : rawFeatured,
+          updatedAt: updatedAt,
         ),
       );
     }

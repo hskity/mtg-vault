@@ -66,6 +66,8 @@ class _DecksScreenState extends State<DecksScreen> {
   double _brlMultiplier = 1.0;
   bool _loading = true;
   bool _autoSynced = false;
+  bool _archidektSyncing = false;
+  String? _archidektSyncStatus;
   String? _error;
   DeckFormat? _formatFilter;
   String _searchQuery = '';
@@ -80,10 +82,136 @@ class _DecksScreenState extends State<DecksScreen> {
 
   Future<void> _syncInBackground({bool force = false}) async {
     final summary = await _syncClient.tryAutoSync(force: force);
-    if (summary == null || !mounted) return;
-    await _load(showLoading: false);
     if (!mounted) return;
-    setState(() => _autoSynced = true);
+    if (summary != null) {
+      await _load(showLoading: false);
+      if (!mounted) return;
+      setState(() => _autoSynced = true);
+    }
+    await _syncArchidektLiveDecks();
+  }
+
+  Future<void> _syncArchidektLiveDecks() async {
+    if (_archidektSyncing || !mounted) return;
+    try {
+      final session = await _syncClient.loadSession();
+      if (!mounted || session == null) return;
+      final status = await _syncClient.getArchidektStatus(session);
+      if (!mounted || !status.connected) return;
+      final username = status.archidektUsername?.trim() ?? '';
+      if (username.isEmpty) return;
+
+      final proxyBaseUrl = kIsWeb
+          ? await DeckImportService.resolveProxyBaseUrl(widget.store)
+          : null;
+      final remoteDecks = await DeckExternalSync.fetchArchidektUserDecks(
+        username,
+        client: widget.httpClient,
+        proxyBaseUrl: proxyBaseUrl,
+        authToken: session.token,
+        pageSize: 100,
+      );
+      if (!mounted || remoteDecks.isEmpty) return;
+
+      final localDecks = await widget.store.decks();
+      final byArchidektId = <String, ({Deck deck, DeckSourceLink link})>{};
+      final byName = <String, Deck>{};
+      for (final d in localDecks) {
+        final key = d.name.trim().toLowerCase();
+        if (key.isNotEmpty) byName[key] = d;
+        if (d.id == null) continue;
+        final link = await DeckExternalSync.loadSourceLink(widget.store, d.id!);
+        if (link != null) {
+          final m = RegExp(r'archidekt\.com/decks/(\d+)', caseSensitive: false)
+              .firstMatch(link.url);
+          if (m != null) {
+            byArchidektId[m.group(1)!] = (deck: d, link: link);
+          }
+        }
+      }
+
+      final toSync = <ExternalProfileDeckSummary>[];
+      for (final remote in remoteDecks) {
+        final linked = byArchidektId[remote.id];
+        if (linked == null &&
+            !byName.containsKey(remote.name.trim().toLowerCase())) {
+          toSync.add(remote);
+        }
+      }
+      if (!mounted || toSync.isEmpty) return;
+
+      setState(() {
+        _archidektSyncing = true;
+        _archidektSyncStatus =
+            'Sincronizando Archidekt (0/${toSync.length})...';
+      });
+
+      var changed = 0;
+      for (var i = 0; i < toSync.length; i++) {
+        if (!mounted) return;
+        final remote = toSync[i];
+        setState(() {
+          _archidektSyncStatus =
+              'Sincronizando Archidekt (${i + 1}/${toSync.length}): ${remote.name}';
+        });
+        try {
+          final payload = await DeckUrlImporter.fetchDeckFromUrl(
+            remote.url,
+            client: widget.httpClient,
+            proxyBaseUrl: proxyBaseUrl,
+            authToken: session.token,
+          );
+          if (payload.entries.isEmpty) continue;
+          final effectivePayload = ImportedDeckPayload(
+            name: (payload.name?.trim().isNotEmpty == true)
+                ? payload.name
+                : remote.name,
+            format: payload.format ?? remote.format,
+            description: payload.description,
+            tags: payload.tags,
+            customCategories: payload.customCategories,
+            entries: payload.entries,
+            source: payload.source ?? 'Archidekt',
+          );
+          final result = await DeckImportService.createAndImportDeck(
+            store: widget.store,
+            api: widget.api,
+            payload: effectivePayload,
+            catalog: widget.catalog,
+          );
+          if (result.deck.id != null) {
+            await DeckExternalSync.saveSourceLink(
+              widget.store,
+              result.deck.id!,
+              DeckSourceLink(
+                url: remote.url,
+                source: 'Archidekt',
+                lastSyncedAt: remote.updatedAt ?? DateTime.now().toUtc(),
+                syncMode: DeckSyncMode.twoWay,
+              ),
+            );
+          }
+          changed++;
+          if ((i + 1) % 5 == 0) {
+            await _load(showLoading: false);
+          }
+        } catch (_) {}
+      }
+
+      if (!mounted) return;
+      if (changed > 0) {
+        await _load(showLoading: false);
+        unawaited(_syncClient.tryAutoSync(force: true));
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() {
+          _archidektSyncing = false;
+          _archidektSyncStatus = null;
+        });
+      }
+    }
   }
 
   Future<void> _load({bool showLoading = true}) async {
@@ -384,6 +512,29 @@ class _DecksScreenState extends State<DecksScreen> {
                         ],
                       ),
                     ),
+                    if (_archidektSyncing && _archidektSyncStatus != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _archidektSyncStatus!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: AppTheme.muted),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: SingleChildScrollView(
